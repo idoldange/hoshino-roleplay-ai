@@ -326,6 +326,68 @@ def _ai_cooldown(uid):
     _ai_last[uid] = now
     return True, 0
 
+def _channel_nsfw(channel):
+    if channel is None:
+        return False
+    try:
+        value = getattr(channel, "nsfw", False)
+        if callable(value):
+            value = value()
+        if value:
+            return True
+    except Exception:
+        pass
+    try:
+        fn = getattr(channel, "is_nsfw", None)
+        if callable(fn):
+            return bool(fn())
+    except Exception:
+        pass
+    return False
+
+def _is_image_attachment(a):
+    ct = (getattr(a, "content_type", "") or "").lower()
+    if ct.startswith("image/"):
+        return True
+    url = (getattr(a, "url", "") or "").split("?")[0].lower()
+    return url.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif"))
+
+async def _read_first_image(attachments):
+    for a in attachments or []:
+        if not _is_image_attachment(a):
+            continue
+        size = int(getattr(a, "size", 0) or 0)
+        if size > 8 * 1024 * 1024:
+            return None, None, "Ảnh tham khảo quá lớn (tối đa 8MB)."
+        try:
+            data = await a.read()
+        except Exception:
+            continue
+        mime = (getattr(a, "content_type", "") or "image/jpeg").lower()
+        if not mime.startswith("image/"):
+            mime = "image/jpeg"
+        return data, mime, None
+    return None, None, None
+
+async def _message_image(message):
+    data, mime, err = await _read_first_image(getattr(message, "attachments", []) or [])
+    if data or err:
+        return data, mime, err
+    ref = getattr(message, "reference", None)
+    if ref is None:
+        return None, None, None
+    resolved = getattr(ref, "resolved", None)
+    if resolved is None:
+        mid = getattr(ref, "message_id", None)
+        if mid:
+            try:
+                resolved = await message.channel.fetch_message(mid)
+            except Exception:
+                resolved = None
+    if resolved is None:
+        return None, None, None
+    return await _read_first_image(getattr(resolved, "attachments", []) or [])
+
 def _ai_embed(uid, draft, idea):
     e = discord.Embed(
         title="🪄 AI Outfit Draft",
@@ -339,11 +401,12 @@ def _ai_embed(uid, draft, idea):
     return e
 
 class AIDraftView(discord.ui.View):
-    def __init__(self, uid, idea, draft):
+    def __init__(self, uid, idea, draft, image_desc=""):
         super().__init__(timeout=300)
         self.uid = uid
         self.idea = idea
         self.draft = draft
+        self.image_desc = image_desc
 
     def _embed(self):
         return _ai_embed(self.uid, self.draft, self.idea)
@@ -377,11 +440,17 @@ class AIDraftView(discord.ui.View):
         if not await _owner_ok(it, self.uid):
             return
         await it.response.defer()
-        err, draft = await outfit_ai.generate_draft(self.idea, bot_name="Hoshino")
+        state = await get_state(self.uid)
+        base = resolve_state(state)
+        err, draft = await outfit_ai.generate_draft(
+            self.idea, bot_name="Hoshino",
+            base_outfit=f"{base['label']}: {base['desc']}",
+            image_desc=self.image_desc,
+            nsfw=_channel_nsfw(it.channel),
+        )
         if err:
             await it.followup.send(err, ephemeral=True)
             return
-        state = await get_state(self.uid)
         draft["name"] = _unique_ai_name(state, draft["name"])
         self.draft = draft
         await it.edit_original_response(embed=self._embed(), view=self)
@@ -413,32 +482,56 @@ class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
             await it.response.send_message(f"Đợi {wait}s nữa rồi thử lại nha.", ephemeral=True)
             return
         await it.response.defer()
-        err, draft = await outfit_ai.generate_draft(str(self.idea), bot_name="Hoshino")
+        state = await get_state(self.panel.uid)
+        base = resolve_state(state)
+        err, draft = await outfit_ai.generate_draft(
+            str(self.idea), bot_name="Hoshino",
+            base_outfit=f"{base['label']}: {base['desc']}",
+            nsfw=_channel_nsfw(it.channel),
+        )
         if err:
             await it.followup.send(err, ephemeral=True)
             return
-        state = await get_state(self.panel.uid)
         draft["name"] = _unique_ai_name(state, draft["name"])
         await it.followup.send(embed=_ai_embed(self.panel.uid, draft, str(self.idea)), view=AIDraftView(self.panel.uid, str(self.idea), draft))
 
 async def start_ai_draft(message, idea):
     uid = message.author.id
     idea = " ".join(str(idea or "").split())
-    if not idea:
-        await message.channel.send(f"Dùng: `{config.BOT_PREFIX} outfit ai <ý tưởng>` — VD: `{config.BOT_PREFIX} outfit ai hoodie mèo đen + chân váy`.")
+    image_bytes, image_mime, image_err = await _message_image(message)
+    if image_err:
+        await message.channel.send(image_err)
+        return
+    if not idea and not image_bytes:
+        await message.channel.send(f"Dùng: `{config.BOT_PREFIX} outfit ai <ý tưởng>` (có thể đính kèm ảnh) — VD: `{config.BOT_PREFIX} outfit ai hoodie mèo đen + chân váy`.")
         return
     ok, wait = _ai_cooldown(uid)
     if not ok:
         await message.channel.send(f"Đợi {wait}s nữa rồi thử lại nha.")
         return
-    msg = await message.channel.send("🪄 Đang tạo draft outfit...")
-    err, draft = await outfit_ai.generate_draft(idea, bot_name="Hoshino")
+    msg = await message.channel.send("🪄 Đang phân tích ảnh tham khảo..." if image_bytes else "🪄 Đang tạo draft outfit...")
+    image_desc = ""
+    nsfw = _channel_nsfw(message.channel)
+    if image_bytes:
+        err, image_desc = await outfit_ai.describe_image(image_bytes, image_mime, nsfw=nsfw)
+        if err:
+            await msg.edit(content=err)
+            return
+        await msg.edit(content="🪄 Đang tạo draft outfit...")
+    state = await get_state(uid)
+    base = resolve_state(state)
+    err, draft = await outfit_ai.generate_draft(
+        idea, bot_name="Hoshino",
+        base_outfit=f"{base['label']}: {base['desc']}",
+        image_desc=image_desc,
+        nsfw=nsfw,
+    )
     if err:
         await msg.edit(content=err)
         return
     state = await get_state(uid)
     draft["name"] = _unique_ai_name(state, draft["name"])
-    await msg.edit(content=None, embed=_ai_embed(uid, draft, idea), view=AIDraftView(uid, idea, draft))
+    await msg.edit(content=None, embed=_ai_embed(uid, draft, idea), view=AIDraftView(uid, idea, draft, image_desc=image_desc))
 
 def _panel_embed(state, lust=0):
     c = resolve_state(state)
