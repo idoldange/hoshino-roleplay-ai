@@ -335,6 +335,14 @@ async def build_messages_from_channel(
             '[Xưng hô] User đã tự xác nhận KHÔNG phải Sensei; KHÔNG gọi "Sensei"/"thầy". '
             'Gọi bằng Sensei nickname nếu có, không thì tên hoặc "cậu"/"bạn"; Hoshino có thể dùng "em"/"chị".'
         )
+    author_name = (getattr(current_author, "display_name", "") or "").lower()
+    is_hina = "hina" in author_name or "sorasaki" in author_name
+    if is_hina:
+        dynamic_parts.append(
+            "[Hina] Canon: từng đối đầu Vol 1 Ch 3 rồi hòa giải, hiện là đồng minh/bạn, tôn trọng nhau. "
+            "Có pha chút yuri: Hoshino thường lười/ở dưới, Hina hay trêu/dẫn; Hoshino đôi khi đổi vai. "
+            "Chỉ là lớp phụ, không lấn canon; không nhập vai Hina."
+        )
     if daily_summary:
         dynamic_parts.append(
             f"[Tóm tắt bộ nhớ gần đây của {current_author.display_name}]:\n{daily_summary}"
