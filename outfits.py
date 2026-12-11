@@ -3,6 +3,7 @@
 import json, re, time, unicodedata, uuid
 from pathlib import Path
 import discord
+import config
 from client import db
 import outfit_ai
 
@@ -424,7 +425,7 @@ async def start_ai_draft(message, idea):
     uid = message.author.id
     idea = " ".join(str(idea or "").split())
     if not idea:
-        await message.channel.send("Dùng: `!outfit ai <ý tưởng>` — VD: `!outfit ai hoodie mèo đen + chân váy`.")
+        await message.channel.send(f"Dùng: `{config.BOT_PREFIX} outfit ai <ý tưởng>` — VD: `{config.BOT_PREFIX} outfit ai hoodie mèo đen + chân váy`.")
         return
     ok, wait = _ai_cooldown(uid)
     if not ok:
