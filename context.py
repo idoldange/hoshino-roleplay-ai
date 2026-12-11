@@ -447,9 +447,10 @@ async def build_messages_from_channel(
     outfit_now = scene_outfit_block or default_outfit_block
     if outfit_now:
         dynamic_parts.append(
-            "[Trang phục] Nếu Sensei bảo thoát khỏi/tháo/cởi bỏ bộ giáp, mecha, cosplay toàn thân "
-            "hoặc trang phục hiện tại, coi là đã đổi THẬT: xuất <outfit_reset/> nếu về đồ mặc định, "
-            "hoặc <outfit_scene> mô tả bộ còn lại ở CUỐI output; KHÔNG tả tiếp bộ đã bỏ."
+            "[Trang phục] Nếu Sensei bảo thoát khỏi/tháo/cởi bỏ bộ giáp, mecha, cosplay toàn thân, "
+            "coi là đã đổi THẬT: xuất <outfit_reset/> nếu về đồ mặc định, "
+            "hoặc <outfit_scene> mô tả bộ còn lại ở CUỐI output; KHÔNG tả tiếp bộ đã bỏ. "
+            "Với trang phục thường, chỉ tag khi việc thay ĐÃ xảy ra trong lời kể; nếu chỉ nói sẽ thay ở lượt sau thì KHÔNG tag."
         )
         low_outfit = outfit_now.lower()
         if any(w in low_outfit for w in ("giáp", "mecha", "robot", "armor", "gundam", "khung xương", "exosuit", "cosplay")):
@@ -535,6 +536,14 @@ async def build_messages_from_channel(
             "ưu tiên khi trả lời.]\n"
             + "\n\n".join(dynamic_parts)
             + f"\n\n{text_part}"
+        )
+    if outfit_now:
+        text_part += (
+            "\n\n[Trang phục - nhắc cuối lượt] Nếu lượt này có cởi/tuột/mặc lại/thay đồ và việc thay ĐÃ xảy ra trong lời kể, "
+            "BẮT BUỘC kết thúc output bằng đúng 1 tag: <outfit_scene>mô tả TOÀN BỘ bộ đồ SAU khi thay "
+            "(chỉ các món đang MẶC trên người; không liệt kê đồ đã cởi/đang cầm, không tả tóc/cơ thể; nếu khỏa thân hoàn toàn thì ghi rõ 'đang khỏa thân hoàn toàn'), "
+            "KHÔNG copy nguyên bộ cũ, KHÔNG chỉ ghi món vừa bỏ</outfit_scene>. "
+            "Nếu chỉ tease/ý định/sẽ thay ở lượt sau thì KHÔNG tag. Nếu đã mặc lại đồ mặc định thì dùng <outfit_reset/>."
         )
     media_parts = []
     skipped = []
