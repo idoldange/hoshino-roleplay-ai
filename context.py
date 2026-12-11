@@ -382,6 +382,7 @@ async def build_messages_from_channel(
                     dynamic_parts.append(firsts_line)
             except Exception:
                 logger.exception("Không tạo được first-time prompt cho user=%s", current_author.id)
+    default_outfit_block = ""
     if not scene_outfit_block:
         default_outfit_block = await outfits.build_prompt_block(current_author.id)
         if default_outfit_block:
@@ -443,6 +444,20 @@ async def build_messages_from_channel(
         dynamic_parts.append(scene_block)
     if scene_outfit_block:
         dynamic_parts.append(scene_outfit_block)
+    outfit_now = scene_outfit_block or default_outfit_block
+    if outfit_now:
+        dynamic_parts.append(
+            "[Trang phục] Nếu Sensei bảo thoát khỏi/tháo/cởi bỏ bộ giáp, mecha, cosplay toàn thân "
+            "hoặc trang phục hiện tại, coi là đã đổi THẬT: xuất <outfit_reset/> nếu về đồ mặc định, "
+            "hoặc <outfit_scene> mô tả bộ còn lại ở CUỐI output; KHÔNG tả tiếp bộ đã bỏ."
+        )
+        low_outfit = outfit_now.lower()
+        if any(w in low_outfit for w in ("giáp", "mecha", "robot", "armor", "gundam", "khung xương", "exosuit", "cosplay")):
+            dynamic_parts.append(
+                "[Trang phục] Bộ hiện tại là giáp/mecha/cosplay toàn thân. Nếu Sensei bảo thoát ra/tháo giáp/"
+                "bước khỏi buồng lái, BẮT BUỘC xuất <outfit_reset/> hoặc gọi set_outfit với outfit='abydos' "
+                "ở CUỐI output; KHÔNG tả tiếp bộ giáp sau khi đã thoát."
+            )
     dynamic_parts.append("[Nhắc cuối] Trả lời luôn, không suy nghĩ lan man, không nháp nhiều phương án. Nếu tin cuối dở dang/kết thúc bằng '...': đó là lời người nhắn, KHÔNG hoàn thành/lặp lại thay họ; chỉ phản hồi phần đã có.")
     if sensei_confirmed is True:
         action_allowed = True

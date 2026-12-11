@@ -68,6 +68,23 @@ def reset_scene_outfit(channel_id):
         return False
     return _scene_outfits.pop(int(channel_id), None) is not None
 
+def set_scene_default(channel_id, turn_id=None):
+    """Đưa outfit theo cảnh về đúng Đồng phục Abydos mặc định.
+
+    Khác reset_scene_outfit (xoá override -> quay lại outfit cá nhân hiện tại),
+    hàm này giữ một override mặc định để tránh việc current custom (vd. mecha)
+    lại hiện ra sau khi Hoshino đã thoát khỏi bộ giáp.
+    """
+    if channel_id is None:
+        return None
+    desc = PRESETS[DEFAULT_KEY]["desc"]
+    _scene_outfits[int(channel_id)] = {
+        "desc": desc,
+        "updated_at": time.time(),
+        "turn_id": turn_id,
+    }
+    return desc
+
 def scene_prompt_block(channel_id):
     item = get_scene_outfit(channel_id)
     if not item:
@@ -93,7 +110,7 @@ def apply_scene_outfit_tags(text, channel_id, turn_id=None, apply=True):
         if body is not None:
             set_scene_outfit(channel_id, body, turn_id=turn_id)
         else:
-            reset_scene_outfit(channel_id)
+            set_scene_default(channel_id, turn_id=turn_id)
         return ""
 
     cleaned = _SCENE_TAG_RE.sub(_replace, text or "")
@@ -353,6 +370,8 @@ class OutfitView(discord.ui.View):
             b.callback = self._back_to_config
             self.add_item(b)
     async def _refresh_view(self, it):
+        if getattr(it, "channel", None) is not None:
+            reset_scene_outfit(it.channel.id)
         s = await get_state(self.uid); v = OutfitView(self.uid, s, back_view=self.back_view); v.message = it.message
         await it.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(self.uid)), view=v)
     async def _back_to_config(self, it):
@@ -392,6 +411,8 @@ async def open_panel(interaction, uid, back_view=None):
 
 async def handle(message, arg):
     arg = (arg or "").strip(); low = arg.lower(); uid = message.author.id
+    if getattr(message, "channel", None) is not None:
+        reset_scene_outfit(message.channel.id)
     if not arg or low in ("menu","list","panel"): await send_panel(message); return
     if low == "reset": await reset(uid); await message.channel.send("Đã quay lại đồng phục Abydos mặc định."); return
     if low.startswith("set "): await message.channel.send(await quick_set(uid, arg[4:])); return

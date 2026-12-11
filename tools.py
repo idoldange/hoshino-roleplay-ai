@@ -94,7 +94,7 @@ OUTFIT_TOOL_SCHEMA = {
     "type": "function",
     "function": {
         "name": "set_outfit",
-        "description": "Đổi trang phục Hoshino. 'outfit' là enum các bộ có sẵn (preset + bộ tự chọn của user, cập nhật realtime). Muốn tạo/sửa bộ tự chọn: bỏ trống 'outfit', dùng 'name' + 'description'; nếu 'name' đã có sẽ SỬA bộ đó thay vì tạo trùng. 'description' phải là TOÀN BỘ bộ đồ hiện tại sau thay đổi (phần giữ nguyên + phần mới), không chỉ phụ kiện vừa thêm.",
+        "description": "Đổi trang phục Hoshino. 'outfit' là enum các bộ có sẵn (preset + bộ tự chọn của user, cập nhật realtime). Muốn tạo/sửa bộ tự chọn: bỏ trống 'outfit', dùng 'name' + 'description'; nếu 'name' đã có sẽ SỬA bộ đó thay vì tạo trùng. 'description' phải là TOÀN BỘ bộ đồ hiện tại sau thay đổi (phần giữ nguyên + phần mới), không chỉ phụ kiện vừa thêm. Nếu Sensei bảo thoát khỏi bộ giáp/mecha/cosplay đang mặc, chọn bộ mặc định hoặc bộ còn lại; không giữ mô tả cũ.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -356,7 +356,10 @@ async def execute_tool_call(name: str, args: dict, author_id: int, channel_id: i
     if name == "increase_output_tokens":
         return "Đã tăng giới hạn output cho lượt kế tiếp."
     if name == "set_outfit":
-        return await outfits.tool_set_outfit(author_id, args)
+        result = await outfits.tool_set_outfit(author_id, args)
+        if channel_id is not None and result.startswith("Đã"):
+            outfits.reset_scene_outfit(channel_id)
+        return result
     if name == "scene_set":
         if channel_id is None:
             return "[Không xác định được kênh để đổi scene]"
