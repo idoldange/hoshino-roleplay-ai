@@ -101,7 +101,7 @@ OUTFIT_TOOL_SCHEMA = {
             "properties": {
                 "outfit": {
                     "type": "string",
-                    "enum": ["abydos", "swimsuit", "armed", "first_year", "sleep", "tracksuit"],
+                    "enum": ["abydos", "maid_classic", "maid_anime", "swimsuit", "armed", "first_year", "sleep", "tracksuit", "tempura"],
                     "description": "Bộ có sẵn để mặc (xem enum).",
                 },
                 "name": {
