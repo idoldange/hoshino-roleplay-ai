@@ -117,7 +117,7 @@ async def reflect_and_update_memory(
             f"{'có' if mood_already_applied else 'không'}]\n"
             "[Trang phục của lượt trả lời chính đã được cập nhật: "
             f"{'có' if scene_outfit_already_applied else 'không'}]\n"
-            f"[Trang phục đã lưu của Hoshino]: {saved_outfit.get('label') or '(không rõ)'}\n"
+            f"[Trang phục đã lưu của Hoshino (chỉ dùng khi không có scene)]: {saved_outfit.get('label') or '(không rõ)'}\n"
             f"{saved_outfit_desc or '(không có mô tả)'}\n"
             f"[Trang phục theo cảnh hiện tại]:\n"
             f"{outfits.scene_prompt_block(channel_id) or '(chưa có)'}\n"

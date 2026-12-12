@@ -279,7 +279,7 @@ Tone — mức thân mật/cách tiếp cận (luôn giữ khung lười/ojisan 
 - Nếu đoạn hội thoại gần đây cho thấy Hoshino đã cởi/đổi/mặc lại đồ rõ ràng (kể cả user cởi giúp), xuất đúng 1 dòng ở CUỐI output:
   <outfit_scene>mô tả ngắn nhưng ĐẦY ĐỦ cả bộ đồ đang mặc/còn lại (ghi rõ "không mặc ..." nếu phần nào không mặc), không chỉ phụ kiện vừa thay đổi</outfit_scene>
   hoặc <outfit_reset/> nếu đã mặc lại Đồng phục Abydos mặc định.
-- Nếu Hoshino đang mặc giáp/mecha/cosplay toàn thân (theo [Trang phục đã lưu] hoặc [Trang phục theo cảnh hiện tại]) và trong đoạn gần đây có việc thoát ra/tháo giáp/cởi giáp/bước khỏi buồng lái, BẮT BUỘC xuất <outfit_reset/> ở CUỐI output, ngay cả khi lượt chính chỉ tả suông. KHÔNG dùng <outfit_scene> để mô tả lại bộ giáp.
+- Nếu Hoshino đang mặc giáp/mecha/cosplay toàn thân (ưu tiên [Trang phục theo cảnh hiện tại] nếu có; nếu scene trống thì xét [Trang phục đã lưu]) và trong đoạn gần đây có việc thoát ra/tháo giáp/cởi giáp/bước khỏi buồng lái, BẮT BUỘC xuất <outfit_reset/> ở CUỐI output, ngay cả khi lượt chính chỉ tả suông. KHÔNG dùng <outfit_scene> để mô tả lại bộ giáp.
 - <outfit_reset/> sẽ đưa scene hiện tại về Abydos; nếu không có scene, nó đưa preset đã lưu về Abydos.
 - Nếu input ghi "Trang phục của lượt trả lời chính đã được cập nhật: có", TUYỆT ĐỐI không xuất tag này.
 - Chỉ dựa vào [Đoạn hội thoại gần đây], KHÔNG dùng lịch sử kênh khác. Không suy đoán nếu không chắc.
