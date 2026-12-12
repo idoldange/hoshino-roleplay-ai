@@ -532,16 +532,16 @@ async def build_messages_from_channel(
     if outfit_now:
         dynamic_parts.append(
             "[Trang phục] Nếu Sensei bảo thoát khỏi/tháo/cởi bỏ bộ giáp, mecha, cosplay toàn thân, "
-            "coi là đã đổi THẬT: xuất <outfit_reset/> nếu về đồ mặc định, "
-            "hoặc <outfit_scene> mô tả bộ còn lại ở CUỐI output; KHÔNG tả tiếp bộ đã bỏ. "
+            "coi là đã đổi THẬT và BẮT BUỘC trong lượt này phải xuất <outfit_reset/> hoặc gọi set_outfit với outfit='abydos'; "
+            "nếu chỉ tả suông mà không có tag/tool thì lượt đó coi như CHƯA đổi. KHÔNG tả tiếp bộ đã bỏ. "
             "Với trang phục thường, chỉ tag khi việc thay ĐÃ xảy ra trong lời kể; nếu chỉ nói sẽ thay ở lượt sau thì KHÔNG tag."
         )
         low_outfit = outfit_now.lower()
         if any(w in low_outfit for w in ("giáp", "mecha", "robot", "armor", "gundam", "khung xương", "exosuit", "cosplay")):
             dynamic_parts.append(
                 "[Trang phục] Bộ hiện tại là giáp/mecha/cosplay toàn thân. Nếu Sensei bảo thoát ra/tháo giáp/"
-                "bước khỏi buồng lái, BẮT BUỘC xuất <outfit_reset/> hoặc gọi set_outfit với outfit='abydos' "
-                "ở CUỐI output; KHÔNG tả tiếp bộ giáp sau khi đã thoát."
+                "cởi giáp/bước khỏi buồng lái, BẮT BUỘC gọi set_outfit với outfit='abydos' hoặc xuất <outfit_reset/> "
+                "ở CUỐI output; nếu chỉ tả suông mà không có tool/tag thì lượt đó coi như CHƯA đổi. KHÔNG tả tiếp bộ giáp sau khi đã thoát."
             )
     dynamic_parts.append("[Nhắc cuối] Trả lời luôn, không suy nghĩ lan man, không nháp nhiều phương án. Nếu tin cuối dở dang/kết thúc bằng '...': đó là lời người nhắn, KHÔNG hoàn thành/lặp lại thay họ; chỉ phản hồi phần đã có.")
     if sensei_confirmed is True:
@@ -631,6 +631,7 @@ async def build_messages_from_channel(
             "BẮT BUỘC kết thúc output bằng đúng 1 tag: <outfit_scene>mô tả TOÀN BỘ bộ đồ SAU khi thay "
             "(chỉ các món đang MẶC trên người; nếu một phần không mặc gì thì ghi rõ 'không mặc ...' thay vì bỏ trống; không liệt kê đồ đã cởi/đang cầm, không tả tóc/cơ thể; nếu khỏa thân hoàn toàn thì ghi rõ 'đang khỏa thân hoàn toàn'), "
             "KHÔNG copy nguyên bộ cũ, KHÔNG chỉ ghi món vừa bỏ</outfit_scene>. "
+            "Nếu đang mặc giáp/mecha/cosplay toàn thân và đã thoát ra/tháo giáp/bước khỏi buồng lái, BẮT BUỘC dùng <outfit_reset/> hoặc gọi set_outfit outfit='abydos'. "
             "Nếu chỉ tease/ý định/sẽ thay ở lượt sau thì KHÔNG tag. Nếu đã mặc lại đồ mặc định thì dùng <outfit_reset/>."
         )
     media_parts = []

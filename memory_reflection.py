@@ -105,6 +105,8 @@ async def reflect_and_update_memory(
             await db.get_personalization(author.id),
             allow_h_preference=allow_h_preference,
         )
+        saved_outfit = await outfits.get_current(author.id)
+        saved_outfit_desc = str(saved_outfit.get("desc") or "")[:1200]
         user_content = (
             f"[Hướng dẫn cá nhân hóa hiện có về {author.display_name}]:\n"
             f"{current_memory or '(chưa có gì)'}\n\n"
@@ -115,6 +117,8 @@ async def reflect_and_update_memory(
             f"{'có' if mood_already_applied else 'không'}]\n"
             "[Trang phục của lượt trả lời chính đã được cập nhật: "
             f"{'có' if scene_outfit_already_applied else 'không'}]\n"
+            f"[Trang phục đã lưu của Hoshino]: {saved_outfit.get('label') or '(không rõ)'}\n"
+            f"{saved_outfit_desc or '(không có mô tả)'}\n"
             f"[Trang phục theo cảnh hiện tại]:\n"
             f"{outfits.scene_prompt_block(channel_id) or '(chưa có)'}\n"
             f"[Đang ngủ: {'có' if mood_mod.is_sleeping() else 'không'}]"
@@ -154,13 +158,15 @@ async def reflect_and_update_memory(
             clean_content, _ = split_reasoning(response.choices[0].message.content)
             clean_content = clean_content.strip()
 
-            # Lưới an toàn: chỉ cập nhật trang phục theo cảnh khi lượt chính
-            # không xuất tag. Nếu lượt chính đã cập nhật, chỉ strip tag lạ.
-            clean_content, _scene_tagged = outfits.apply_scene_outfit_tags(
+            # Lưới an toàn: chỉ áp dụng tag trang phục khi lượt chính không xuất tag.
+            # <outfit_scene> là override tạm; <outfit_reset/> có thể đưa preset về default.
+            # Nếu lượt chính đã cập nhật, chỉ strip tag lạ.
+            clean_content, _scene_tagged = await outfits.apply_scene_outfit_tags(
                 clean_content,
                 channel_id,
                 turn_id=turn_id,
                 apply=not scene_outfit_already_applied,
+                uid=author.id,
             )
             if _scene_tagged:
                 logger.info(

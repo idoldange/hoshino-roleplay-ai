@@ -102,23 +102,36 @@ def scene_prompt_block(channel_id):
         "hoặc có tag reset. Khi cập nhật, ghi TOÀN BỘ bộ đồ đang mặc, không chỉ phần vừa thay đổi. Nếu một phần không mặc gì, ghi rõ 'không mặc ...'; nếu khỏa thân hoàn toàn ghi rõ 'đang khỏa thân hoàn toàn'.]"
     )
 
-def apply_scene_outfit_tags(text, channel_id, turn_id=None, apply=True):
+async def apply_scene_outfit_tags(text, channel_id, turn_id=None, apply=True, uid=None):
     changed = False
+    actions = []
 
     def _replace(match):
         nonlocal changed
         changed = True
         if not apply:
             return ""
-        body = match.group("body")
-        if body is not None:
-            set_scene_outfit(channel_id, body, turn_id=turn_id)
-        else:
-            set_scene_default(channel_id, turn_id=turn_id)
+        actions.append(match.group("body"))
         return ""
 
     cleaned = _SCENE_TAG_RE.sub(_replace, text or "")
     cleaned = _UNCLOSED_SCENE_RE.sub("", cleaned)
+
+    for body in actions:
+        if body is not None:
+            set_scene_outfit(channel_id, body, turn_id=turn_id)
+            continue
+        # Reset: nếu đang có scene thì đưa scene về Abydos; nếu không có scene
+        # thì đổi luôn preset đã lưu về Abydos để custom cũ (vd. mecha) không quay lại.
+        if get_scene_outfit(channel_id):
+            set_scene_default(channel_id, turn_id=turn_id)
+        elif uid is not None:
+            err, _ = await set_preset(uid, DEFAULT_KEY, allow_locked=True)
+            if err:
+                set_scene_default(channel_id, turn_id=turn_id)
+        else:
+            set_scene_default(channel_id, turn_id=turn_id)
+
     return cleaned, changed
 
 def _default_state():

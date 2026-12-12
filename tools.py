@@ -95,7 +95,7 @@ OUTFIT_TOOL_SCHEMA = {
     "type": "function",
     "function": {
         "name": "set_outfit",
-        "description": "Đổi trang phục Hoshino. 'outfit' là enum các bộ có sẵn (preset + bộ tự chọn của user, cập nhật realtime). Muốn tạo/sửa bộ tự chọn: bỏ trống 'outfit', dùng 'name' + 'description'; nếu 'name' đã có sẽ SỬA bộ đó thay vì tạo trùng. 'description' phải là TOÀN BỘ bộ đồ hiện tại sau thay đổi (phần giữ nguyên + phần mới), không chỉ phụ kiện vừa thêm. Nếu Sensei bảo thoát khỏi bộ giáp/mecha/cosplay đang mặc, chọn bộ mặc định hoặc bộ còn lại; không giữ mô tả cũ.",
+        "description": "Đổi trang phục Hoshino. 'outfit' là enum các bộ có sẵn (preset + bộ tự chọn của user, cập nhật realtime). Muốn tạo/sửa bộ tự chọn: bỏ trống 'outfit', dùng 'name' + 'description'; nếu 'name' đã có sẽ SỬA bộ đó thay vì tạo trùng. 'description' phải là TOÀN BỘ bộ đồ hiện tại sau thay đổi (phần giữ nguyên + phần mới), không chỉ phụ kiện vừa thêm. Nếu Sensei bảo thoát khỏi bộ giáp/mecha/cosplay đang mặc, BẮT BUỘC gọi tool này với outfit='abydos' nếu không còn bộ khác; không chỉ tả suông và không giữ mô tả cũ.",
         "parameters": {
             "type": "object",
             "properties": {
