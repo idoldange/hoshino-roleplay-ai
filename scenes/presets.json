@@ -1,50 +1,50 @@
 {
   "classroom": {
-    "name": "Lớp học buổi chiều",
-    "desc": "Lớp học Millennium buổi chiều muộn. Nắng xiên qua hàng cửa sổ lớn, phủ vàng lên bảng đen và dãy bàn gỗ xếp thẳng. Trong phòng có mùi phấn nhẹ, tiếng quạt trần kêu khe khẽ, vài tờ giấy bài tập còn nằm rải rác. Cửa sổ mở hé, gió đưa tiếng bước chân và tiếng cười xa xa từ hành lang. Không gian yên, hơi ngái mùi buổi tan học."
+    "name": "Lớp học Abydos buổi chiều",
+    "desc": "Lớp học Abydos buổi chiều muộn. Nắng xiên qua hàng cửa sổ lớn, phủ vàng lên bảng đen và dãy bàn gỗ xếp thẳng. Trong phòng có mùi phấn nhẹ, tiếng quạt trần kêu khe khẽ, vài tờ giấy bài tập còn nằm rải rác. Cửa sổ mở hé, gió khô mang theo hạt cát mỏng và tiếng bước chân xa xa từ hành lang. Không gian yên, hơi ngái mùi buổi tan học."
   },
   "clubroom": {
-    "name": "Phòng CLB",
-    "desc": "Phòng CLB Game Development của Millennium. Bàn dài đầy màn hình, dây cáp, lon nước và vỏ bánh ngọt; ánh sáng xanh tím từ màn hình hắt lên tường. Kệ để đầy figure, tài liệu và linh kiện. Ngoài cửa sổ là buổi tối nhẹ, trong phòng chỉ nghe tiếng quạt tản nhiệt và tiếng gõ phím lách tách."
+    "name": "Phòng CLB Đội Thu hồi Nợ",
+    "desc": "Phòng CLB Đội Thu hồi Nợ của trường Abydos. Căn phòng từng là của Ban Lễ hội, nay có tấm biển giấy dán đè lên cửa. Bàn dài chất đầy hồ sơ, bản đồ, hóa đơn và vài tách trà đã nguội; ánh đèn vàng nhạt hắt lên tường. Kệ để hộp dụng cụ, đồ tiếp tế và chồng tài liệu. Ngoài cửa sổ là nắng chiều trên con phố vắng, trong phòng chỉ nghe tiếng quạt cũ và tiếng lật giấy."
   },
   "rooftop": {
-    "name": "Sân thượng hoàng hôn",
-    "desc": "Sân thượng trường Millennium lúc hoàng hôn. Gió mạnh vừa đủ, bầu trời chuyển cam hồng sang tím; lan can kim loại và bồn nước cũ kỹ in bóng dài. Tiếng chuông tan học đã tắt, chỉ còn tiếng gió và tiếng côn trùng. Vài chiếc ghế nhựa, một khu vườn nhỏ với cây khô và chậu hoa. Không gian rộng, thoáng, hơi cô đơn."
+    "name": "Sân thượng Abydos hoàng hôn",
+    "desc": "Sân thượng trường Abydos lúc hoàng hôn. Gió khô mang theo cát bụi, bầu trời chuyển cam hồng sang tím; lan can kim loại và bồn nước cũ kỹ in bóng dài. Phía xa là những dãy nhà hoang và đường ray bị cát phủ. Vài chiếc ghế nhựa, một khu vườn nhỏ với cây khô và chậu hoa. Không gian rộng, thoáng, hơi cô đơn."
   },
   "courtyard": {
-    "name": "Sân trường giờ tan học",
-    "desc": "Sân trường Millennium giờ tan học. Học sinh tụm năm tụm ba, tiếng cười nói và tiếng bước chân rộn rã; nắng cuối ngày đổ bóng dài trên nền gạch. Cây lớn tỏa bóng mát, ghế đá còn ấm, vài chiếc xe đạp dựng gần cổng. Không khí nhộn nhịp nhưng dần lắng khi người tản đi."
+    "name": "Sân trường Abydos giờ tan học",
+    "desc": "Sân trường Abydos giờ tan học. Học sinh tụm năm tụm ba, tiếng cười nói và tiếng bước chân rộn rã; nắng cuối ngày đổ bóng dài trên nền gạch. Cây lớn tỏa bóng mát, ghế đá còn ấm, vài chiếc xe đạp dựng gần cổng. Cát mỏng theo gió tràn qua lối đi. Không khí nhộn nhịp nhưng dần lắng khi người tản đi."
   },
   "cafe": {
-    "name": "Quán cà phê nhỏ",
-    "desc": "Quán cà phê nhỏ nằm trong con hẻm gần trường. Đèn vàng ấm, nhạc jazz nhỏ, mùi cà phê và bánh ngọt quyện vào nhau. Bàn gỗ sát cửa sổ nhìn ra con phố mưa lất phất; vài khách ngồi lặng lẽ, barista lau ly sau quầy. Không gian ấm, chậm, dễ chịu."
+    "name": "Quán cà phê ven Abydos",
+    "desc": "Quán cà phê nhỏ ven thị trấn Abydos. Đèn vàng ấm, nhạc jazz nhỏ, mùi cà phê và bánh ngọt quyện vào nhau. Bàn gỗ sát cửa sổ nhìn ra con phố khô nắng; vài khách ngồi lặng lẽ, chiếc quạt cũ quay chậm sau quầy. Không gian ấm, chậm, dễ chịu."
   },
   "library": {
-    "name": "Thư viện buổi tối",
-    "desc": "Thư viện Millennium buổi tối. Đèn bàn vàng nhạt trên từng dãy bàn, kệ sách cao xếp đầy sách và tài liệu; mùi giấy cũ và gỗ. Chỉ có tiếng lật trang, tiếng bút chì và tiếng điều hòa rì rầm. Cửa sổ lớn nhìn ra bầu trời đêm, ánh đèn thành phố mờ xa. Không gian tĩnh, trang nghiêm, dễ tập trung."
+    "name": "Thư viện Abydos buổi tối",
+    "desc": "Thư viện Abydos buổi tối. Đèn bàn vàng nhạt trên từng dãy bàn, kệ sách cao xếp đầy sách và tài liệu cũ; mùi giấy ố và gỗ. Chỉ có tiếng lật trang, tiếng bút chì và tiếng điều hòa rì rầm. Cửa sổ lớn nhìn ra bầu trời đêm, ánh đèn thị trấn mờ xa. Không gian tĩnh, trang nghiêm, dễ tập trung."
   },
   "park": {
-    "name": "Công viên đêm",
-    "desc": "Công viên thành phố về đêm. Đèn đường vàng cam rải dọc lối đi, cây cối thành khối tối; tiếng côn trùng và tiếng nước từ đài phun. Ghế đá ẩm sương, vài người đi bộ xa xa, gió mang mùi cỏ và đất ẩm. Không gian yên tĩnh, có chút lạnh."
+    "name": "Công viên Abydos về đêm",
+    "desc": "Công viên nhỏ ven thị trấn Abydos về đêm. Đèn đường vàng cam rải dọc lối đi, cây cối thành khối tối; tiếng côn trùng và tiếng gió khô. Ghế đá ẩm sương, vài người đi bộ xa xa, gió mang mùi cát và đất ấm. Không gian yên tĩnh, có chút lạnh."
   },
   "street": {
-    "name": "Phố đêm sau mưa",
-    "desc": "Con phố đêm sau cơn mưa. Mặt đường ướt phản chiếu đèn neon và đèn đường, quán ăn nhỏ vẫn mở, hơi nước bốc lên từ nồi nước dùng. Xe cộ thưa dần, tiếng bước chân và tiếng nước nhỏ giọt từ mái hiên. Không khí lạnh, ẩm, mang mùi nhựa đường và đồ ăn đêm."
+    "name": "Phố đêm Abydos",
+    "desc": "Con phố đêm ở thị trấn Abydos. Đèn đường vàng cam rọi xuống mặt đường khô, bụi cát lấp lánh trong ánh sáng; quán ăn nhỏ vẫn mở, hơi nước bốc lên từ nồi nước dùng. Xe cộ thưa dần, tiếng bước chân và tiếng gió khô. Không khí mát, mang mùi cát và đồ ăn đêm."
   },
   "festival": {
-    "name": "Lễ hội mùa hè",
-    "desc": "Lễ hội mùa hè trong khu phố. Đèn lồng đỏ vàng giăng khắp lối, quầy hàng bán đồ ăn, trò chơi và đồ lưu niệm; tiếng trống, tiếng nhạc và tiếng cười náo nhiệt. Không khí nóng, ngọt mùi bông gòn và đồ nướng. Đám đông chen chúc, thỉnh thoảng có pháo hoa nhỏ bắn lên."
+    "name": "Lễ hội mùa hè Abydos",
+    "desc": "Lễ hội mùa hè trong khu phố Abydos. Đèn lồng đỏ vàng giăng khắp lối, quầy hàng bán đồ ăn, trò chơi và đồ lưu niệm; tiếng trống, tiếng nhạc và tiếng cười náo nhiệt. Không khí nóng, ngọt mùi bông gòn và đồ nướng. Đám đông chen chúc, thỉnh thoảng có pháo hoa nhỏ bắn lên."
   },
   "bedroom": {
-    "name": "Phòng ngủ riêng",
-    "desc": "Phòng ngủ riêng, đèn ngủ vàng mờ, rèm kéo gần kín. Giường phủ chăn mềm, vài gối tựa, sách và điện thoại trên tủ đầu giường. Ngoài cửa sổ là màn đêm yên; trong phòng chỉ có tiếng quạt nhỏ và hơi thở. Không gian riêng tư, ấm, tĩnh."
+    "name": "Phòng ngủ riêng của Hoshino",
+    "desc": "Phòng ngủ riêng của Hoshino, đèn ngủ vàng mờ, rèm kéo gần kín. Giường phủ chăn mềm, một chiếc gối ôm cũ và vài cuốn sách trên tủ đầu giường. Ngoài cửa sổ là màn đêm yên; trong phòng chỉ có tiếng quạt nhỏ và hơi thở đều. Không gian riêng tư, ấm, tĩnh."
   },
   "beach": {
     "name": "Bãi biển hoàng hôn",
-    "desc": "Bãi biển lúc hoàng hôn. Cát còn ấm, sóng vỗ đều, gió mặn thổi vào tóc và quần áo. Bầu trời cam hồng phản chiếu xuống mặt nước; xa xa có vài chiếc thuyền và ánh đèn bờ biển. Không gian rộng, thoáng, lãng mạn và hơi cô đơn."
+    "desc": "Bãi biển lúc hoàng hôn, cách thị trấn Abydos một quãng. Cát còn ấm, sóng vỗ đều, gió mặn thổi vào tóc và quần áo. Bầu trời cam hồng phản chiếu xuống mặt nước; xa xa có vài chiếc thuyền và ánh đèn bờ biển. Không gian rộng, thoáng, lãng mạn và hơi cô đơn."
   },
   "train": {
-    "name": "Tàu điện buổi tối",
-    "desc": "Toa tàu điện buổi tối. Đèn trần trắng lạnh, ghế ngồi dài, cửa kính phản chiếu ánh đèn thành phố trôi qua. Tiếng tàu chạy đều, tiếng thông báo ga và tiếng lật trang báo. Hành khách thưa, vài người ngủ gật. Không gian chật, tạm bợ, di động."
+    "name": "Tàu điện đêm rời Abydos",
+    "desc": "Toa tàu điện buổi tối rời Abydos. Đèn trần trắng lạnh, ghế ngồi dài, cửa kính phản chiếu ánh đèn thị trấn và vùng cát trôi qua. Tiếng tàu chạy đều, tiếng thông báo ga và tiếng lật trang báo. Hành khách thưa, vài người ngủ gật. Không gian chật, tạm bợ, di động."
   }
 }
