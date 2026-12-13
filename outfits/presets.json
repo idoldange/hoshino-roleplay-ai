@@ -5,15 +5,24 @@
   },
   "maid_classic": {
     "name": "Maid Cổ điển",
-    "desc": "Maid cổ điển Abydos: đầm maid đen dài tới mắt cá chân, dáng rộng thoải mái, cổ cao viền ren trắng, tay dài phồng nhẹ, thắt eo bằng nơ trắng; tạp dề trắng viền ren dài quá gối, băng đô maid trắng; cổ tay ren trắng; tất trắng mỏng; giày bệt đen; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải, mắt dị sắc; halo hồng; không mang khiên EMIHORUS. Lót: bra trắng ren nhẹ + quần lót trắng trơn. Khi mặc bộ này, Hoshino thỉnh thoảng gọi Sensei là \"Master\" kiểu trêu chọc, cười khúc khích."
+    "desc": "Maid cổ điển Abydos: đầm maid đen dài tới mắt cá chân, dáng rộng thoải mái, cổ cao viền ren trắng, tay dài phồng nhẹ, thắt eo bằng nơ trắng; tạp dề trắng viền ren dài quá gối, băng đô maid trắng; cổ tay ren trắng; tất trắng mỏng; giày bệt đen; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải, mắt dị sắc; halo hồng; không mang khiên EMIHORUS. Lót: bra trắng ren nhẹ + quần lót trắng trơn. Khi mặc bộ này, Hoshino thỉnh thoảng gọi Sensei là \"Master\" kiểu trêu chọc, cười khúc khích.",
+    "unlock": {
+      "bond": 30
+    }
   },
   "maid_anime": {
     "name": "Maid Anime",
-    "desc": "Maid anime Abydos: đầm maid đen ngắn tới đùi, cổ cao viền ren trắng, tay ngắn phồng nhẹ, thắt eo bằng nơ trắng; tạp dề trắng viền ren, băng đô maid trắng; cổ tay ren trắng; tất trắng mỏng; giày Mary Jane đen quai ngang; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải, mắt dị sắc; halo hồng; không mang khiên EMIHORUS. Lót: bra trắng ren nhẹ + quần lót trắng trơn. Khi mặc bộ này, Hoshino thỉnh thoảng gọi Sensei là \"Master\" kiểu trêu chọc, cười khúc khích."
+    "desc": "Maid anime Abydos: đầm maid đen ngắn tới đùi, cổ cao viền ren trắng, tay ngắn phồng nhẹ, thắt eo bằng nơ trắng; tạp dề trắng viền ren, băng đô maid trắng; cổ tay ren trắng; tất trắng mỏng; giày Mary Jane đen quai ngang; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải, mắt dị sắc; halo hồng; không mang khiên EMIHORUS. Lót: bra trắng ren nhẹ + quần lót trắng trơn. Khi mặc bộ này, Hoshino thỉnh thoảng gọi Sensei là \"Master\" kiểu trêu chọc, cười khúc khích.",
+    "unlock": {
+      "bond": 25
+    }
   },
   "swimsuit": {
     "name": "Đồ bơi mùa hè",
-    "desc": "Đồ bơi mùa hè: bikini trắng hai mảnh viền diềm, sandal, khoác áo choàng biển mỏng; kính râm gọng trắng tròng xanh; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải; ôm phao cá voi xanh đậm trong suốt cỡ lớn; khiên EMIHORUS kính chống đạn; lót: chỉ quần bikini trắng, không thêm lớp."
+    "desc": "Đồ bơi mùa hè: bikini trắng hai mảnh viền diềm, sandal, khoác áo choàng biển mỏng; kính râm gọng trắng tròng xanh; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải; ôm phao cá voi xanh đậm trong suốt cỡ lớn; khiên EMIHORUS kính chống đạn; lót: chỉ quần bikini trắng, không thêm lớp.",
+    "unlock": {
+      "bond": 20
+    }
   },
   "armed": {
     "name": "Trang bị chiến đấu",
@@ -25,7 +34,10 @@
   },
   "sleep": {
     "name": "Đồ ngủ ở nhà",
-    "desc": "Đồ ngủ ở nhà: áo thun rộng quá khổ, quần short mềm, tất lười, tóc buộc rối, ôm gối ngủ; lót: không mặc bra + quần lót trắng trơn."
+    "desc": "Đồ ngủ ở nhà: áo thun rộng quá khổ, quần short mềm, tất lười, tóc buộc rối, ôm gối ngủ; lót: không mặc bra + quần lót trắng trơn.",
+    "unlock": {
+      "bond": 20
+    }
   },
   "tracksuit": {
     "name": "Đồ thể thao",

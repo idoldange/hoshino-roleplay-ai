@@ -6,6 +6,7 @@ import discord
 import config
 from client import db
 import outfit_ai
+from affection import affection
 
 SETTING_KEY = "outfit:state"
 DEFAULT_KEY = "abydos"
@@ -16,6 +17,67 @@ SCENE_TTL_SECONDS = 6 * 3600
 PRESETS = json.loads(
     (Path(__file__).parent / "outfits" / "presets.json").read_text(encoding="utf-8")
 )
+
+# Outfit unlock helpers
+
+def _unlock_spec(preset):
+    raw = (preset or {}).get("unlock")
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for key in ("bond", "lust"):
+        value = raw.get(key)
+        if value is None:
+            continue
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            out[key] = value
+    return out
+
+def _fmt_threshold(value):
+    value = float(value)
+    return str(int(value)) if value.is_integer() else f"{value:g}"
+
+def _unlock_text(preset):
+    if (preset or {}).get("locked"):
+        return "Preset này đang khóa."
+    spec = _unlock_spec(preset)
+    parts = []
+    if "bond" in spec:
+        parts.append(f"Bond {_fmt_threshold(spec['bond'])}")
+    if "lust" in spec:
+        parts.append(f"Lust {_fmt_threshold(spec['lust'])}")
+    return "Cần " + " + ".join(parts) if parts else ""
+
+def _check_preset_lock(preset, bond, lust):
+    if (preset or {}).get("locked"):
+        return True, "Preset này đang khóa."
+    spec = _unlock_spec(preset)
+    missing = []
+    if "bond" in spec and bond < spec["bond"]:
+        missing.append(f"Bond {_fmt_threshold(spec['bond'])} (hiện {bond:.1f})")
+    if "lust" in spec and lust < spec["lust"]:
+        missing.append(f"Lust {_fmt_threshold(spec['lust'])} (hiện {int(lust)})")
+    if missing:
+        return True, "Cần " + " + ".join(missing) + " để mở khóa."
+    return False, ""
+
+async def preset_lock_map(uid):
+    bond = float(affection.get_bond(int(uid)) or 0)
+    lust = int(await affection.get_lust_level(int(uid)) or 0)
+    result = {}
+    for key, preset in PRESETS.items():
+        locked, reason = _check_preset_lock(preset, bond, lust)
+        result[key] = {
+            "locked": locked,
+            "reason": reason,
+            "unlock": _unlock_text(preset),
+        }
+    return result
+
 _tool_last = {}
 _ai_last = {}
 AI_COOLDOWN_SECONDS = 15
@@ -184,7 +246,11 @@ async def get_current(uid): return resolve_state(await get_state(uid))
 async def set_preset(uid, key, allow_locked=False):
     p = PRESETS.get(key)
     if not p: return "Preset không tồn tại.", ""
-    if p.get("locked") and not allow_locked: return "Preset này đang khóa.", ""
+    if not allow_locked and (p.get("locked") or _unlock_spec(p)):
+        bond = float(affection.get_bond(int(uid)) or 0)
+        lust = int(await affection.get_lust_level(int(uid)) or 0)
+        locked, reason = _check_preset_lock(p, bond, lust)
+        if locked: return reason, ""
     s = await get_state(uid); s["current"] = {"type":"preset","key":key}; await save_state(uid,s)
     return None, p["name"]
 
@@ -546,22 +612,35 @@ async def start_ai_draft(message, idea):
     draft["name"] = _unique_ai_name(state, draft["name"])
     await msg.edit(content=None, embed=_ai_embed(uid, draft, idea), view=AIDraftView(uid, idea, draft, image_desc=image_desc))
 
-def _panel_embed(state, lust=0):
+def _panel_embed(state, lust=0, locks=None):
     c = resolve_state(state)
-    e = discord.Embed(title="🎀 Tủ đồ của Hoshino", description=f"**Đang mặc:** {c['label']}\n{_short_desc(_public_desc(c['desc'], lust))}\n\nChọn preset bên dưới, hoặc thêm/sửa preset tự chọn. Khi nhập thủ công, mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu sắc/chất liệu và lớp lót nếu có; càng chi tiết càng tốt, không chỉ món mới.", color=0xE88BB5)
+    locks = locks or {}
+    current_desc = _short_desc(_public_desc(c["desc"], lust))
+    if c.get("source") == "preset":
+        lock = locks.get(c.get("key")) or {}
+        if lock.get("locked"):
+            current_desc = "🔒 " + (lock.get("reason") or "Preset này đang khóa.")
+    e = discord.Embed(title="🎀 Tủ đồ của Hoshino", description=f"**Đang mặc:** {c['label']}\n{current_desc}\n\nChọn preset bên dưới, hoặc thêm/sửa preset tự chọn. Khi nhập thủ công, mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu sắc/chất liệu và lớp lót nếu có; càng chi tiết càng tốt, không chỉ món mới. Một số preset cần Bond/Lust để mở khóa; preset đang khóa chỉ hiện tên và điều kiện.", color=0xE88BB5)
     e.set_footer(text=f"Preset tự chọn: {len(state.get('custom', []))}/{MAX_CUSTOM}")
     return e
 
 async def _refresh_panel(it, panel, uid, back_view=None):
-    s = await get_state(uid); v = OutfitView(uid, s, back_view=back_view); v.message = panel
-    await panel.edit(embed=_panel_embed(s, await db.get_lust_level(uid)), view=v)
+    s = await get_state(uid); locks = await preset_lock_map(uid); v = OutfitView(uid, s, back_view=back_view, locks=locks); v.message = panel
+    await panel.edit(embed=_panel_embed(s, await db.get_lust_level(uid), locks), view=v)
 
 class OutfitSelect(discord.ui.Select):
-    def __init__(self, uid, state):
-        self.uid = uid; c = resolve_state(state); opts = []
+    def __init__(self, uid, state, locks=None):
+        self.uid = uid; c = resolve_state(state); opts = []; locks = locks or {}
         for k, p in PRESETS.items():
-            if p.get("locked"): continue
-            opts.append(discord.SelectOption(label=p["name"][:100], value="p:"+k, description=p["desc"][:100], default=c["source"]=="preset" and c["key"]==k))
+            lock = locks.get(k) or {}
+            locked = bool(lock.get("locked") or p.get("locked"))
+            if locked:
+                label = ("🔒 " + p["name"])[:100]
+                desc = (lock.get("reason") or _unlock_text(p) or "Preset này đang khóa.")[:100]
+            else:
+                label = p["name"][:100]
+                desc = p["desc"][:100]
+            opts.append(discord.SelectOption(label=label, value="p:"+k, description=desc, default=c["source"]=="preset" and c["key"]==k))
         for x in state.get("custom", []):
             opts.append(discord.SelectOption(label=("✏️ "+x["name"])[:100], value="c:"+x["id"], description=x["desc"][:100], default=c["source"]=="custom" and c["id"]==x["id"]))
         super().__init__(placeholder="Chọn trang phục...", options=opts[:MAX_SELECT], row=0)
@@ -608,12 +687,13 @@ class ConfirmDeleteView(discord.ui.View):
         await it.response.edit_message(content="Đã huỷ.", embed=None, view=None)
 
 class OutfitView(discord.ui.View):
-    def __init__(self, uid, state, back_view=None):
+    def __init__(self, uid, state, back_view=None, locks=None):
         super().__init__(timeout=300 if back_view else 180)
         self.uid = uid
         self.message = None
         self.back_view = back_view
-        self.add_item(OutfitSelect(uid, state))
+        self.locks = locks or {}
+        self.add_item(OutfitSelect(uid, state, locks=self.locks))
         for label, emoji, style, cb in (("Thêm","➕",discord.ButtonStyle.success,self._add),("Sửa","✏️",discord.ButtonStyle.primary,self._edit),("Xoá","🗑️",discord.ButtonStyle.danger,self._delete),("Reset","↩️",discord.ButtonStyle.secondary,self._reset),("Đóng","✖️",discord.ButtonStyle.secondary,self._close)):
             b = discord.ui.Button(label=label, emoji=emoji, style=style); b.callback = cb; self.add_item(b)
         b = discord.ui.Button(label="AI tạo", emoji="🪄", style=discord.ButtonStyle.success, row=2)
@@ -626,8 +706,8 @@ class OutfitView(discord.ui.View):
     async def _refresh_view(self, it):
         if getattr(it, "channel", None) is not None:
             reset_scene_outfit(it.channel.id)
-        s = await get_state(self.uid); v = OutfitView(self.uid, s, back_view=self.back_view); v.message = it.message
-        await it.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(self.uid)), view=v)
+        s = await get_state(self.uid); locks = await preset_lock_map(self.uid); v = OutfitView(self.uid, s, back_view=self.back_view, locks=locks); v.message = it.message
+        await it.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(self.uid), locks), view=v)
     async def _back_to_config(self, it):
         if self.back_view is None: return
         if not await _owner_ok(it, self.uid): return
@@ -656,14 +736,14 @@ class OutfitView(discord.ui.View):
             await it.response.edit_message(content="Đã đóng tủ đồ.", embed=None, view=None)
 
 async def send_panel(message):
-    s = await get_state(message.author.id); v = OutfitView(message.author.id, s)
-    v.message = await message.channel.send(embed=_panel_embed(s, await db.get_lust_level(message.author.id)), view=v)
+    s = await get_state(message.author.id); locks = await preset_lock_map(message.author.id); v = OutfitView(message.author.id, s, locks=locks)
+    v.message = await message.channel.send(embed=_panel_embed(s, await db.get_lust_level(message.author.id), locks), view=v)
 
 async def open_panel(interaction, uid, back_view=None):
-    s = await get_state(uid)
-    v = OutfitView(uid, s, back_view=back_view)
+    s = await get_state(uid); locks = await preset_lock_map(uid)
+    v = OutfitView(uid, s, back_view=back_view, locks=locks)
     v.message = interaction.message
-    await interaction.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(uid)), view=v)
+    await interaction.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(uid), locks), view=v)
     return v
 
 async def handle(message, arg):
