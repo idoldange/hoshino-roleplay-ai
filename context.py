@@ -89,6 +89,8 @@ _HIDDEN_RESPONSE_PREFIXES = (
     "📋 Model đang dùng:",
     "✅ Đã đổi:",
     "Chưa có model nào được cấu hình.",
+    "-# 🖤 ",
+    "-# 🎬 ",
 )
 
 
@@ -111,6 +113,19 @@ def _is_hidden_command(content: str) -> bool:
 def _is_hidden_command_response(content: str) -> bool:
     text = content.strip()
     return any(text.startswith(prefix) for prefix in _HIDDEN_RESPONSE_PREFIXES)
+
+
+def _format_tool_events(rows):
+    if not rows:
+        return ""
+    lines = ["[Tool call đã thực thi thật gần đây — chỉ để đối chiếu, KHÔNG phải tool call mới]"]
+    for row in rows:
+        lines.append(
+            f"- tool: {row.get('tool_name') or '?'}\n"
+            f"  arguments: {row.get('arguments') or '{}'}\n"
+            f"  result: {row.get('result') or ''}"
+        )
+    return "\n".join(lines)
 
 
 def _action_direction_block(current_user_text: str, bot_name: str) -> str:
@@ -340,6 +355,14 @@ async def build_messages_from_channel(
     # Dynamic context được đặt SAU history, sát tin nhắn mới nhất, để system
     # prompt + history giữ nguyên làm prefix cho prompt caching.
     dynamic_parts = []
+    tool_block = ""
+    if not getattr(current_author, "bot", False):
+        try:
+            tool_block = _format_tool_events(
+                await db.get_recent_tool_events(current_author.id, channel.id, limit=5)
+            )
+        except Exception:
+            logger.exception("Không đọc được tool events cho user=%s", current_author.id)
     if user_memory:
         dynamic_parts.append(f"[Ghi nhớ về {current_author.display_name}]:\n{user_memory}")
     if user_identity:
@@ -513,6 +536,8 @@ async def build_messages_from_channel(
                 "không mở chủ đề mới."
             )
     dynamic_parts.append(build_context_info(channel, current_author, bot_streak, is_sensei=is_sensei, user_gender=user_gender))
+    if tool_block:
+        dynamic_parts.append(tool_block)
     if getattr(channel, "guild", None):
         dynamic_parts.append(
             "[Nhóm] Chỉ tin cuối là của người đang nhắn. Tin '[Bot khác: ...]' là lời của bot/nhân vật khác, "

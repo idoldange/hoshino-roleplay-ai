@@ -23,6 +23,7 @@ from affection import affection
 import endpoint_profiles
 
 IGNORE_REPLY = "<!-- ignore -->"
+TOOL_EVENT_NAMES = {"set_outfit", "scene_set", "scene_reset", "update_memory", "set_action_style"}
 _ALLOWED_MENTIONS = discord.AllowedMentions(users=True, roles=False, everyone=False)
 
 
@@ -411,7 +412,8 @@ async def call_model(
 ):
     """
     stream_reply=False (mặc định): trả về (reply, messages, mood_already_applied,
-    scene_outfit_tagged). Giữ đủ tuple để nơi gọi cũ không bị phá.
+    scene_outfit_tagged, action_markers). action_markers là các dòng subtext đã
+    thực thi thật (đổi outfit/scene) để events gửi sau câu trả lời.
 
     scene_outfit_tagged = lượt chính có xuất tag đổi trang phục theo cảnh hay không;
     reflection dùng cờ này để không ghi đè state.
@@ -437,6 +439,7 @@ async def call_model(
     )
     retried_no_images = False
     scene_outfit_tagged_any = False
+    action_markers = []
     # check perm coi dc gui tin nhan ko
     #channel la message.channel
     perm = (
@@ -636,6 +639,8 @@ async def call_model(
                 clean_content, channel.id, turn_id=message_id, uid=author.id
             )
             scene_outfit_tagged_any = scene_outfit_tagged_any or _scene_tagged
+            if _scene_tagged:
+                action_markers.append("-# 🖤 Đã cập nhật trang phục theo cảnh.")
 
             if not tool_call_chunks:
                 # Không có tool call -> đây là câu trả lời cuối cùng của vòng lặp.
@@ -853,7 +858,7 @@ async def call_model(
                     iteration + 1, len(final_reply),
                 )
                 call_model._retry_count = 0
-                return final_reply, messages, mood_already_applied, scene_outfit_tagged_any
+                return final_reply, messages, mood_already_applied, scene_outfit_tagged_any, action_markers
 
             if stream_reply:
                 line_buf += thought_filter.finish()
@@ -927,6 +932,24 @@ async def call_model(
                         )
                 guild_id = channel.guild.id if getattr(channel, "guild", None) else None
                 result = await execute_tool_call(tc.function.name, args, author.id, channel_id=channel.id, guild_id=guild_id)
+                if tc.function.name in TOOL_EVENT_NAMES:
+                    try:
+                        await db.add_tool_event(
+                            author.id, tc.function.name, tc.function.arguments, result,
+                            channel_id=channel.id, guild_id=guild_id,
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Không lưu được tool event %s cho user=%s",
+                            tc.function.name, author.id,
+                        )
+                if result.startswith("Đã "):
+                    if tc.function.name == "set_outfit":
+                        action_markers.append(f"-# 🖤 {result}")
+                    elif tc.function.name == "scene_set":
+                        action_markers.append(f"-# 🎬 {result.splitlines()[0]}")
+                    elif tc.function.name == "scene_reset":
+                        action_markers.append(f"-# 🎬 {result}")
                 messages.append({"role": "tool", "tool_call_id": tc.id, "content": result})
 
         logger.warning(
@@ -943,7 +966,7 @@ async def call_model(
                         reply_message = None
                 else:
                     await _send_text(channel, part)
-        return fallback_reply, messages, False, scene_outfit_tagged_any
+        return fallback_reply, messages, False, scene_outfit_tagged_any, action_markers
     finally:
         # Đảm bảo typing luôn được tắt, dù thành công, lỗi, hay return sớm ở đâu.
         await _stop_typing()

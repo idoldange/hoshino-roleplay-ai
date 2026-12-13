@@ -123,6 +123,21 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS idx_global_history_user ON global_history(user_id)"
             )
             await db.execute(
+                """CREATE TABLE IF NOT EXISTS tool_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    channel_id INTEGER,
+                    guild_id INTEGER,
+                    tool_name TEXT NOT NULL,
+                    arguments TEXT,
+                    result TEXT,
+                    created_at TEXT NOT NULL
+                )"""
+            )
+            await db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_tool_events_user_channel ON tool_events(user_id, channel_id, id)"
+            )
+            await db.execute(
                 """CREATE TABLE IF NOT EXISTS intimacy_scenes (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL,
@@ -526,6 +541,40 @@ class Database:
             ) as cur:
                 rows = await cur.fetchall()
                 return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+    async def add_tool_event(self, user_id: int, tool_name: str, arguments: str, result: str, channel_id: int = None, guild_id: int = None, keep: int = 20):
+        tool_name = str(tool_name or "").strip()
+        if not tool_name:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """INSERT INTO tool_events
+                   (user_id, channel_id, guild_id, tool_name, arguments, result, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (user_id, channel_id, guild_id, tool_name, str(arguments or "{}"), str(result or ""), now),
+            )
+            await db.execute(
+                """DELETE FROM tool_events WHERE user_id = ? AND id NOT IN (
+                       SELECT id FROM tool_events WHERE user_id = ? ORDER BY id DESC LIMIT ?
+                   )""",
+                (user_id, user_id, max(1, int(keep))),
+            )
+            await db.commit()
+
+    async def get_recent_tool_events(self, user_id: int, channel_id: int = None, limit: int = 5):
+        sql = "SELECT tool_name, arguments, result, created_at FROM tool_events WHERE user_id = ?"
+        params = [user_id]
+        if channel_id is not None:
+            sql += " AND channel_id = ?"
+            params.append(channel_id)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, int(limit)))
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(sql, tuple(params)) as cur:
+                rows = await cur.fetchall()
+                return [dict(r) for r in reversed(rows)]
 
     async def search_global_history(
         self, user_id: int, query: str = None, channel_id: int = None, guild_id: int = None,

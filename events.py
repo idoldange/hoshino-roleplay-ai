@@ -50,6 +50,21 @@ async def _get_reply_context(message: discord.Message) -> str | None:
     return f"{referenced.author.display_name}: {content}"
 
 
+async def _send_action_markers(channel, markers) -> None:
+    if not markers:
+        return
+    seen = set()
+    for marker in markers:
+        text = str(marker or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        try:
+            await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
+        except Exception:
+            logger.warning("Không gửi được marker hành động: %s", text, exc_info=True)
+
+
 def _cancel_reflection(user_id: int) -> None:
     """Huỷ reflection đang chạy của user (nếu có) để không đụng lượt mới."""
     task = _reflection_tasks.pop(int(user_id), None)
@@ -94,6 +109,7 @@ async def _run_request(channel, request, state):
     user_text = request["user_text"]
     mood_already_applied = False
     scene_outfit_tagged = False
+    action_markers = []
     partial_state: dict = {}
     state["started"] = False
 
@@ -111,7 +127,7 @@ async def _run_request(channel, request, state):
                 model_info = request.get("model_info") or await get_model_for_user(request_author.id)
                 custom_gift_token = gifts.CUSTOM_GIFT_ACTIVE.set(bool(request.get("custom_gift")))
                 try:
-                    reply, used_messages, mood_already_applied, scene_outfit_tagged = await call_model(
+                    reply, used_messages, mood_already_applied, scene_outfit_tagged, action_markers = await call_model(
                         channel, user_text, request_author,
                         image_parts=request["image_parts"],
                         audio_parts=request["audio_parts"],
@@ -158,6 +174,8 @@ async def _run_request(channel, request, state):
                         await message.reply(chunk)
                     else:
                         await channel.send(chunk)
+
+        await _send_action_markers(channel, action_markers)
 
         if used_messages is not None and reply != IGNORE_REPLY:
             guild_id = message.guild.id if message.guild else None

@@ -68,9 +68,14 @@ def _check_preset_lock(preset, bond, lust):
 async def preset_lock_map(uid):
     bond = float(affection.get_bond(int(uid)) or 0)
     lust = int(await affection.get_lust_level(int(uid)) or 0)
+    state = await get_state(uid)
+    unlocked = set(state.get("unlocked") or [])
     result = {}
     for key, preset in PRESETS.items():
-        locked, reason = _check_preset_lock(preset, bond, lust)
+        if key in unlocked:
+            locked, reason = False, ""
+        else:
+            locked, reason = _check_preset_lock(preset, bond, lust)
         result[key] = {
             "locked": locked,
             "reason": reason,
@@ -197,7 +202,7 @@ async def apply_scene_outfit_tags(text, channel_id, turn_id=None, apply=True, ui
     return cleaned, changed
 
 def _default_state():
-    return {"current": {"type":"preset","key":DEFAULT_KEY}, "custom":[]}
+    return {"current": {"type":"preset","key":DEFAULT_KEY}, "custom":[], "unlocked":[]}
 
 async def get_state(uid):
     raw = await db.get_setting(uid, SETTING_KEY)
@@ -211,7 +216,8 @@ async def get_state(uid):
         if cid and name and desc:
             custom.append({"id":cid,"name":name,"desc":desc,"created_at":item.get("created_at") or 0})
     current = state.get("current") if isinstance(state.get("current"), dict) else {"type":"preset","key":DEFAULT_KEY}
-    return {"current":current,"custom":custom}
+    unlocked = [k for k in (state.get("unlocked") or []) if k in PRESETS]
+    return {"current":current,"custom":custom,"unlocked":unlocked}
 
 async def save_state(uid, state):
     await db.set_setting(uid, SETTING_KEY, json.dumps(state, ensure_ascii=False, separators=(",",":")))
@@ -246,13 +252,25 @@ async def get_current(uid): return resolve_state(await get_state(uid))
 async def set_preset(uid, key, allow_locked=False):
     p = PRESETS.get(key)
     if not p: return "Preset không tồn tại.", ""
-    if not allow_locked and (p.get("locked") or _unlock_spec(p)):
+    s = await get_state(uid)
+    unlocked = key in set(s.get("unlocked") or [])
+    if not allow_locked and not unlocked and (p.get("locked") or _unlock_spec(p)):
         bond = float(affection.get_bond(int(uid)) or 0)
         lust = int(await affection.get_lust_level(int(uid)) or 0)
         locked, reason = _check_preset_lock(p, bond, lust)
         if locked: return reason, ""
-    s = await get_state(uid); s["current"] = {"type":"preset","key":key}; await save_state(uid,s)
+    s["current"] = {"type":"preset","key":key}; await save_state(uid,s)
     return None, p["name"]
+
+async def unlock_preset(uid, key):
+    """Model đã đổi được preset này trong roleplay -> mở khóa vĩnh viễn cho user."""
+    p = PRESETS.get(key)
+    if not p or not (p.get("locked") or _unlock_spec(p)): return False
+    s = await get_state(uid)
+    if key in set(s.get("unlocked") or []): return False
+    s["unlocked"] = [*(s.get("unlocked") or []), key]
+    await save_state(uid,s)
+    return True
 
 async def set_custom(uid, cid):
     s = await get_state(uid)
@@ -353,8 +371,9 @@ async def tool_set_outfit(uid, args):
     if outfit:
         key = find_preset(outfit)
         if key:
-            err, label = await set_preset(uid, key)
+            err, label = await set_preset(uid, key, allow_locked=True)
             if err: return err
+            await unlock_preset(uid, key)
             _tool_last[uid] = now; return f"Đã đổi sang {label}."
         item = find_custom(await get_state(uid), outfit)
         if item:
