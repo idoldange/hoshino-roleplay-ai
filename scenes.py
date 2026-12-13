@@ -415,10 +415,11 @@ class ConfirmDeleteView(discord.ui.View):
 
 
 class SceneView(discord.ui.View):
-    def __init__(self, channel_id, state):
+    def __init__(self, channel_id, state, back_view=None):
         super().__init__(timeout=180)
         self.channel_id = channel_id
         self.message = None
+        self.back_view = back_view
         self.add_item(SceneSelect(channel_id, state))
         for label, emoji, style, callback in (
             ("Thêm", "➕", discord.ButtonStyle.success, self._add),
@@ -431,10 +432,14 @@ class SceneView(discord.ui.View):
             button = discord.ui.Button(label=label, emoji=emoji, style=style)
             button.callback = callback
             self.add_item(button)
+        if self.back_view:
+            back = discord.ui.Button(label="↩️ Quay lại cấu hình", style=discord.ButtonStyle.secondary)
+            back.callback = self._back_config
+            self.add_item(back)
 
     async def _refresh_view(self, it):
         state = await get_state(self.channel_id)
-        view = SceneView(self.channel_id, state)
+        view = SceneView(self.channel_id, state, back_view=self.back_view)
         view.message = it.message
         await it.response.edit_message(embed=_panel_embed(state), view=view)
 
@@ -483,6 +488,19 @@ class SceneView(discord.ui.View):
 
     async def _close(self, it):
         await it.response.edit_message(view=None)
+
+    async def _back_config(self, it):
+        if not self.back_view:
+            return
+        await it.response.edit_message(embed=self.back_view.render_embed(), view=self.back_view)
+
+
+async def open_panel(interaction, back_view=None):
+    state = await get_state(interaction.channel.id)
+    view = SceneView(interaction.channel.id, state, back_view=back_view)
+    view.message = interaction.message
+    await interaction.response.edit_message(embed=_panel_embed(state), view=view)
+    return view
 
 
 async def send_panel(message):

@@ -19,7 +19,7 @@ from affection import affection
 
 _MODEL_HELP_LINE = f"`{config.BOT_PREFIX} model` - Đổi model AI của riêng bạn (dropdown)\n"
 _CONFIG_HELP_LINE = (
-    f"`{config.BOT_PREFIX} config` - Mở bảng cấu hình: model, provider, trang phục, giới tính, identity, độ dài/max token output, số turn lịch sử, nội dung 18+, hành động\n"
+    f"`{config.BOT_PREFIX} config` - Mở bảng cấu hình: model, provider, trang phục, scene, giới tính, identity, độ dài/max token output, số turn lịch sử, nội dung 18+, hành động\n"
 )
 
 _MOOD_VI = {
@@ -736,7 +736,7 @@ class ConfigView(discord.ui.View):
                 f"🔢 **Max token output:** {max_tokens_value}" + chr(10) +
                 _max_tokens_help(_max_tokens_value(max_tokens_value)) + chr(10) +
                 f"✍️ **Hành động:** {_onoff(action_on)} — " +
-                ("bot được tả hành động bằng *...*." if action_on else "bot chỉ trả lời thoại, không tả hành động.")
+                ("bot được tả hành động bằng \\*...\\*." if action_on else "bot chỉ trả lời thoại, không tả hành động.")
             ),
             inline=False,
         )
@@ -820,6 +820,10 @@ class ConfigView(discord.ui.View):
         view.message = interaction.message
         await interaction.response.edit_message(embed=view.render_embed(), view=view)
 
+    @discord.ui.button(label="🎬 Scene", style=discord.ButtonStyle.primary, row=1)
+    async def open_scene(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await scenes.open_panel(interaction, back_view=self)
+
     @discord.ui.button(label="🧠 Lịch sử", style=discord.ButtonStyle.primary, row=2)
     async def open_history(self, interaction: discord.Interaction, button: discord.ui.Button):
         view = HistoryConfigView(self.owner_id, self.settings, back_view=self)
@@ -886,7 +890,7 @@ class LengthConfigView(discord.ui.View):
             title="📏 Độ dài output",
             description=(
                 "Chọn bot trả lời ngắn hay dài. "
-                "Phần tả hành động *...* không tính vào số câu thoại."
+                "Phần tả hành động \\*...\\* không tính vào số câu thoại."
             ),
             colour=discord.Colour.blurple(),
         )
