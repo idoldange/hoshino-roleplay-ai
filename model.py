@@ -494,7 +494,7 @@ async def call_model(
                 max_tokens=max_output_tokens,
             )
             if use_tools:
-                await refresh_outfit_schema(author.id)
+                await refresh_outfit_schema(author.id, nsfw)
                 await refresh_scene_schema(channel.id)
                 create_kwargs.update(tools=TOOLS_SCHEMA, tool_choice="auto", reasoning_effort="minimal")
 
@@ -931,7 +931,7 @@ async def call_model(
                             requested_tokens, max_output_tokens,
                         )
                 guild_id = channel.guild.id if getattr(channel, "guild", None) else None
-                result = await execute_tool_call(tc.function.name, args, author.id, channel_id=channel.id, guild_id=guild_id)
+                result = await execute_tool_call(tc.function.name, args, author.id, channel_id=channel.id, guild_id=guild_id, nsfw=nsfw)
                 if tc.function.name in TOOL_EVENT_NAMES:
                     try:
                         await db.add_tool_event(

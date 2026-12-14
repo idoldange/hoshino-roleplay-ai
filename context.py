@@ -349,6 +349,7 @@ async def build_messages_from_channel(
         await db.get_personalization(current_author.id),
         allow_h_preference=enable_nsfw,
     )
+    await outfits.reset_nsfw_for_sfw(current_author.id, enable_nsfw)
     scene_outfit_block = outfits.scene_prompt_block(channel.id)
     scene_block = await scenes.prompt_block(channel.id)
 
@@ -480,7 +481,9 @@ async def build_messages_from_channel(
                 logger.exception("Không tạo được first-time prompt cho user=%s", current_author.id)
     default_outfit_block = ""
     if not scene_outfit_block:
-        default_outfit_block = await outfits.build_prompt_block(current_author.id)
+        default_outfit_block = await outfits.build_prompt_block(
+            current_author.id, channel_id=channel.id, nsfw=enable_nsfw
+        )
         if default_outfit_block:
             dynamic_parts.append(default_outfit_block)
     response_length = (await db.get_setting(current_author.id, config.RESPONSE_LENGTH_SETTING_KEY) or "auto").strip()

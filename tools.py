@@ -101,7 +101,7 @@ OUTFIT_TOOL_SCHEMA = {
             "properties": {
                 "outfit": {
                     "type": "string",
-                    "enum": ["abydos", "maid_classic", "maid_anime", "swimsuit", "armed", "first_year", "sleep", "tracksuit", "tempura"],
+                    "enum": ["abydos", "maid_classic", "maid_anime", "swimsuit", "armed", "first_year", "sleep", "tracksuit", "tempura", "cat_ears", "maid_cat"],
                     "description": "Bộ có sẵn để mặc (xem enum).",
                 },
                 "name": {
@@ -118,9 +118,9 @@ OUTFIT_TOOL_SCHEMA = {
     },
 }
 
-async def refresh_outfit_schema(uid):
+async def refresh_outfit_schema(uid, nsfw=False):
     """Cập nhật enum 'outfit' theo preset + bộ tự chọn hiện có của user."""
-    OUTFIT_TOOL_SCHEMA["function"]["parameters"]["properties"]["outfit"]["enum"] = await outfits.available_outfits(uid)
+    OUTFIT_TOOL_SCHEMA["function"]["parameters"]["properties"]["outfit"]["enum"] = await outfits.available_outfits(uid, nsfw=nsfw)
 
 
 SCENE_TOOL_SCHEMA = {
@@ -302,7 +302,7 @@ TOOLS_SCHEMA = [
     },
 ]
 
-async def execute_tool_call(name: str, args: dict, author_id: int, channel_id: int = None, guild_id: int = None) -> str:
+async def execute_tool_call(name: str, args: dict, author_id: int, channel_id: int = None, guild_id: int = None, nsfw: bool = False) -> str:
     logger.info("Execute tool '%s' cho author_id=%s args=%s", name, author_id, args)
     if name == "web_search":
         return await tool_web_search(args.get("query", ""), int(args.get("max_results", 5) or 5))
@@ -369,7 +369,7 @@ async def execute_tool_call(name: str, args: dict, author_id: int, channel_id: i
     if name == "increase_output_tokens":
         return "Đã tăng giới hạn output cho lượt kế tiếp."
     if name == "set_outfit":
-        result = await outfits.tool_set_outfit(author_id, args)
+        result = await outfits.tool_set_outfit(author_id, args, nsfw=nsfw)
         if channel_id is not None and result.startswith("Đã"):
             outfits.reset_scene_outfit(channel_id)
         return result
