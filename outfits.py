@@ -402,6 +402,23 @@ async def quick_set(uid, desc):
     name = await _auto_name(s); err, _ = await add_custom(uid, name, desc)
     return err or f"Đã lưu và mặc **{name}**."
 
+
+async def reference_catalog(uid, nsfw=False):
+    """Preset mặc định + custom của user, để AI draft đọc làm reference."""
+    lines = []
+    for key, preset in PRESETS.items():
+        if not isinstance(preset, dict):
+            continue
+        if preset.get("nsfw") and not nsfw:
+            continue
+        if preset.get("locked"):
+            continue
+        lines.append(f"- [preset] {preset['name']} ({key}): {sanitize(preset['desc'], 700)}")
+    state = await get_state(uid)
+    for item in state.get("custom", []):
+        lines.append(f"- [custom] {item['name']} (custom:{item['id']}): {sanitize(item['desc'], 700)}")
+    return "\n".join(lines)[:8000]
+
 async def available_outfits(uid, nsfw=False):
     """Enum trang phuc cho tool cua model (preset + preset tu chon), cap nhat realtime."""
     state = await get_state(uid)
@@ -538,6 +555,24 @@ async def _message_image(message):
         return None, None, None
     return await _read_first_image(getattr(resolved, "attachments", []) or [])
 
+def _ai_status_embed(stage, detail):
+    icons = {
+        "think": "🧠",
+        "preset": "📚",
+        "search": "🔎",
+        "fetch": "📄",
+        "generate": "🪄",
+        "validate": "🧩",
+    }
+    e = discord.Embed(
+        title="🪄 AI đang tạo outfit",
+        description=f"{icons.get(stage, '🪄')} {detail}",
+        color=0xC77DFF,
+    )
+    e.set_footer(text="Cập nhật realtime • có thể mất vài chục giây")
+    return e
+
+
 def _ai_embed(uid, draft, idea):
     e = discord.Embed(
         title="🪄 AI Outfit Draft",
@@ -547,19 +582,30 @@ def _ai_embed(uid, draft, idea):
         ),
         color=0xC77DFF,
     )
-    e.set_footer(text="Chưa lưu. Kiểm tra rồi bấm Lưu & mặc / Chỉ lưu để xác nhận. AI không có web search/fetch; muốn sát reference cụ thể thì gửi ảnh hoặc mô tả chi tiết hơn.")
+    e.set_footer(
+        text="Chưa lưu. Kiểm tra rồi bấm Lưu & mặc / Chỉ lưu. AI có web search/fetch (Jina) và đọc preset custom; vẫn nên gửi ảnh nếu muốn cực sát reference."
+    )
     return e
 
+
 class AIDraftView(discord.ui.View):
-    def __init__(self, uid, idea, draft, image_desc=""):
+    def __init__(self, uid, idea, draft, image_desc="", panel=None):
         super().__init__(timeout=300)
         self.uid = uid
         self.idea = idea
         self.draft = draft
         self.image_desc = image_desc
+        self.panel = panel
 
     def _embed(self):
         return _ai_embed(self.uid, self.draft, self.idea)
+
+    async def _refresh_outfit_panel(self, it):
+        if self.panel is not None and getattr(self.panel, "message", None) is not None:
+            await _refresh_panel(
+                it, self.panel.message, self.uid,
+                self.panel.back_view, self.panel.nsfw,
+            )
 
     @discord.ui.button(label="Lưu & mặc", emoji="✅", style=discord.ButtonStyle.success)
     async def save_equip(self, it, button):
@@ -572,6 +618,7 @@ class AIDraftView(discord.ui.View):
             return
         if getattr(it, "channel", None) is not None:
             reset_scene_outfit(it.channel.id)
+        await self._refresh_outfit_panel(it)
         await it.edit_original_response(content=f"Đã lưu và mặc **{self.draft['name']}**.", embed=None, view=None)
 
     @discord.ui.button(label="Chỉ lưu", emoji="💾", style=discord.ButtonStyle.secondary)
@@ -583,6 +630,7 @@ class AIDraftView(discord.ui.View):
         if err:
             await it.followup.send(err, ephemeral=True)
             return
+        await self._refresh_outfit_panel(it)
         await it.edit_original_response(content=f"Đã lưu **{self.draft['name']}** (chưa mặc).", embed=None, view=None)
 
     @discord.ui.button(label="Tạo lại", emoji="🔁", style=discord.ButtonStyle.primary)
@@ -590,13 +638,23 @@ class AIDraftView(discord.ui.View):
         if not await _owner_ok(it, self.uid):
             return
         await it.response.defer()
+        nsfw = _channel_nsfw(it.channel)
+
+        async def status(stage, detail):
+            try:
+                await it.edit_original_response(embed=_ai_status_embed(stage, detail))
+            except Exception:
+                pass
+
         state = await get_state(self.uid)
         base = resolve_state(state)
         err, draft = await outfit_ai.generate_draft(
             self.idea, bot_name="Hoshino",
             base_outfit=f"{base['label']}: {base['desc']}",
             image_desc=self.image_desc,
-            nsfw=_channel_nsfw(it.channel),
+            references=await reference_catalog(self.uid, nsfw),
+            nsfw=nsfw,
+            status_cb=status,
         )
         if err:
             await it.followup.send(err, ephemeral=True)
@@ -611,17 +669,32 @@ class AIDraftView(discord.ui.View):
             return
         await it.response.edit_message(content="Đã huỷ draft.", embed=None, view=None)
 
-class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
-    idea = discord.ui.TextInput(
-        label="Ý tưởng (AI không có web, cần ảnh/mô tả)",
-        style=discord.TextStyle.paragraph,
-        placeholder="VD: áo hoodie đen, chân váy xám, tất đen, sneaker trắng...",
-        max_length=1500,
-    )
 
+class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
     def __init__(self, panel):
         super().__init__()
         self.panel = panel
+        self.idea = discord.ui.TextInput(
+            placeholder="VD: áo hoodie đen, chân váy xám, tất đen, sneaker trắng...",
+            required=False,
+            style=discord.TextStyle.paragraph,
+            max_length=1500,
+        )
+        self.file_input = discord.ui.FileUpload(required=False, max_values=1)
+        self.add_item(
+            discord.ui.Label(
+                text="Ý tưởng",
+                description="Có thể để trống nếu upload ảnh tham khảo.",
+                component=self.idea,
+            )
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Ảnh tham khảo",
+                description="Hỗ trợ png/jpg/webp/gif, tối đa 1 ảnh.",
+                component=self.file_input,
+            )
+        )
 
     async def on_submit(self, it):
         if it.user.id != self.panel.uid:
@@ -631,19 +704,57 @@ class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
         if not ok:
             await it.response.send_message(f"Đợi {wait}s nữa rồi thử lại nha.", ephemeral=True)
             return
-        await it.response.defer()
+        await it.response.send_message(embed=_ai_status_embed("think", "Đã nhận form, đang đọc ý tưởng/ảnh..."))
+        idea = " ".join(str(self.idea.value or "").split())
+        image_bytes, image_mime, image_err = await _read_first_image(
+            getattr(self.file_input, "values", []) or []
+        )
+        if image_err:
+            await it.edit_original_response(content=image_err, embed=None, view=None)
+            return
+        nsfw = _channel_nsfw(it.channel)
+        image_desc = ""
+        if image_bytes:
+            await it.edit_original_response(embed=_ai_status_embed("think", "Đang phân tích ảnh tham khảo..."))
+            err, image_desc = await outfit_ai.describe_image(image_bytes, image_mime, nsfw=nsfw)
+            if err:
+                await it.edit_original_response(content=err, embed=None, view=None)
+                return
+        if not idea and not image_bytes:
+            await it.edit_original_response(
+                content="Nhập ý tưởng hoặc upload ảnh tham khảo nha.",
+                embed=None,
+                view=None,
+            )
+            return
+        await it.edit_original_response(embed=_ai_status_embed("preset", "Đang đọc preset tham khảo..."))
         state = await get_state(self.panel.uid)
         base = resolve_state(state)
+
+        async def status(stage, detail):
+            try:
+                await it.edit_original_response(embed=_ai_status_embed(stage, detail))
+            except Exception:
+                pass
+
         err, draft = await outfit_ai.generate_draft(
-            str(self.idea), bot_name="Hoshino",
+            idea, bot_name="Hoshino",
             base_outfit=f"{base['label']}: {base['desc']}",
-            nsfw=_channel_nsfw(it.channel),
+            image_desc=image_desc,
+            references=await reference_catalog(self.panel.uid, nsfw),
+            nsfw=nsfw,
+            status_cb=status,
         )
         if err:
-            await it.followup.send(err, ephemeral=True)
+            await it.edit_original_response(content=err, embed=None, view=None)
             return
         draft["name"] = _unique_ai_name(state, draft["name"])
-        await it.followup.send(embed=_ai_embed(self.panel.uid, draft, str(self.idea)), view=AIDraftView(self.panel.uid, str(self.idea), draft))
+        await it.edit_original_response(
+            content=None,
+            embed=_ai_embed(self.panel.uid, draft, idea),
+            view=AIDraftView(self.panel.uid, idea, draft, image_desc=image_desc, panel=self.panel),
+        )
+
 
 async def start_ai_draft(message, idea):
     uid = message.author.id
@@ -653,35 +764,50 @@ async def start_ai_draft(message, idea):
         await message.channel.send(image_err)
         return
     if not idea and not image_bytes:
-        await message.channel.send(f"Dùng: `{config.BOT_PREFIX} outfit ai <ý tưởng>` (có thể đính kèm ảnh). AI không có web search/fetch, nên muốn sát nhân vật/vật phẩm cụ thể thì gửi ảnh hoặc mô tả chi tiết — VD: `{config.BOT_PREFIX} outfit ai hoodie mèo đen + chân váy`.")
+        await message.channel.send(
+            f"Dùng: `{config.BOT_PREFIX} outfit ai <ý tưởng>` (có thể đính kèm ảnh). "
+            "AI có web search/fetch (Jina) và đọc preset custom; vẫn nên gửi ảnh nếu muốn cực sát reference — "
+            f"VD: `{config.BOT_PREFIX} outfit ai hoodie mèo đen + chân váy`."
+        )
         return
     ok, wait = _ai_cooldown(uid)
     if not ok:
         await message.channel.send(f"Đợi {wait}s nữa rồi thử lại nha.")
         return
-    msg = await message.channel.send("🪄 Đang phân tích ảnh tham khảo..." if image_bytes else "🪄 Đang tạo draft outfit...")
-    image_desc = ""
+    msg = await message.channel.send(embed=_ai_status_embed("think", "Đã nhận yêu cầu, đang xử lý..."))
     nsfw = _channel_nsfw(message.channel)
+    image_desc = ""
     if image_bytes:
+        await msg.edit(embed=_ai_status_embed("think", "Đang phân tích ảnh tham khảo..."))
         err, image_desc = await outfit_ai.describe_image(image_bytes, image_mime, nsfw=nsfw)
         if err:
-            await msg.edit(content=err)
+            await msg.edit(content=err, embed=None)
             return
-        await msg.edit(content="🪄 Đang tạo draft outfit...")
     state = await get_state(uid)
     base = resolve_state(state)
+
+    async def status(stage, detail):
+        try:
+            await msg.edit(embed=_ai_status_embed(stage, detail))
+        except Exception:
+            pass
+
     err, draft = await outfit_ai.generate_draft(
         idea, bot_name="Hoshino",
         base_outfit=f"{base['label']}: {base['desc']}",
         image_desc=image_desc,
+        references=await reference_catalog(uid, nsfw),
         nsfw=nsfw,
+        status_cb=status,
     )
     if err:
-        await msg.edit(content=err)
+        await msg.edit(content=err, embed=None)
         return
     state = await get_state(uid)
     draft["name"] = _unique_ai_name(state, draft["name"])
     await msg.edit(content=None, embed=_ai_embed(uid, draft, idea), view=AIDraftView(uid, idea, draft, image_desc=image_desc))
+
+
 
 def _panel_embed(state, lust=0, locks=None):
     c = resolve_state(state)

@@ -511,7 +511,7 @@ async def call_model(
             )
             if use_tools:
                 await refresh_outfit_schema(author.id, nsfw)
-                await refresh_scene_schema(channel.id)
+                await refresh_scene_schema(channel.id, author.id)
                 create_kwargs.update(tools=TOOLS_SCHEMA, tool_choice="auto", reasoning_effort="minimal")
 
             try:

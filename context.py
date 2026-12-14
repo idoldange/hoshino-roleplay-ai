@@ -330,7 +330,7 @@ async def build_messages_from_channel(
     )
     await outfits.reset_nsfw_for_sfw(current_author.id, enable_nsfw)
     scene_outfit_block = outfits.scene_prompt_block(channel.id)
-    scene_block = await scenes.prompt_block(channel.id)
+    scene_block = await scenes.prompt_block(channel.id, current_author.id)
 
     # Dynamic context được đặt SAU history, sát tin nhắn mới nhất, để system
     # prompt + history giữ nguyên làm prefix cho prompt caching.

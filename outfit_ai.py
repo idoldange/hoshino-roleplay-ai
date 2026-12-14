@@ -8,6 +8,7 @@ import unicodedata
 
 from client import client_ai
 import config
+from draft_ai_common import complete_with_web
 from logger import logger
 
 
@@ -29,7 +30,7 @@ Quy tắc bắt buộc:
 - Nếu ý tưởng nói rõ bỏ/không mặc một món (áo ngực, quần lót, giày...), ghi rõ "không mặc ..." trong description; KHÔNG giữ món đó từ outfit nền.
 - Nếu có "ảnh tham khảo", ưu tiên bám sát trang phục trong ảnh; dùng mô tả ảnh làm nguồn chính, chỉ thêm chi tiết hợp lý khi ảnh thiếu.
 - Giữ đúng nhân vật {bot_name}; không đổi tuổi, cơ thể, lore.
-- Bạn KHÔNG có web search, web fetch hoặc quyền truy cập asset/reference ngoài. Không được nói hay ngụ ý rằng đã tra web. Nếu ý tưởng nhắc tên nhân vật/tác phẩm/vật phẩm cụ thể mà không có ảnh/mô tả đủ, hãy tạo phiên bản gần nhất từ dữ kiện hiện có; không bịa chi tiết như đã tra cứu.
+- Bạn CÓ tool `web_search` và `web_fetch` (fetch qua Jina Reader, giống bot chính). Nếu ý tưởng nhắc tên nhân vật/tác phẩm/địa điểm/mẫu trang phục/vật phẩm cụ thể mà bạn chưa chắc, hãy gọi tool để lấy reference; tối đa 2 lần search và 2 lần fetch. Sau khi có reference, phải tự viết preset, không chỉ copy nguyên văn. Nếu không tìm thấy, tạo phiên bản gần nhất từ dữ kiện hiện có.
 - {nsfw_rule}
 - Nếu ý tưởng yêu cầu khỏa thân/nude, hãy chuyển thành trang phục gợi cảm thay thế (lingerie, bodysuit, swimsuit), không mô tả cơ thể trần.
 - Không bạo lực, không từ ngữ thô tục.
@@ -39,12 +40,15 @@ Quy tắc bắt buộc:
 USER_PROMPT = """Outfit nền hiện tại (tham khảo, có thể giữ phần không được nhắc tới):
 {base_outfit}
 
+Preset tham khảo ngoài outfit nền (preset mặc định + preset custom của user; có thể dùng ý tưởng/màu/chất liệu/phụ kiện từ đây):
+{references}
+
 Ảnh tham khảo (mô tả từ vision; có thể trống):
 {image_desc}
 
 Ý tưởng của người dùng: {idea}
 
-Lưu ý: bạn không có web search/web fetch/asset ngoài; chỉ dùng outfit nền, ảnh tham khảo và ý tưởng ở trên. Nếu thiếu dữ kiện, tạo phiên bản gần nhất, không bịa như đã tra cứu.
+Bạn có thể dùng web_search/web_fetch (Jina) để tra reference còn thiếu. Nếu đã đủ dữ kiện thì tạo luôn; không cần search nếu ý tưởng đã rõ.
 
 Hãy tạo draft preset trang phục theo đúng JSON schema."""
 
@@ -82,8 +86,8 @@ def _blocked(text):
 
 def _parse_json(raw):
     text = str(raw or "").strip()
-    text = re.sub(r"^```(?:json)?s*", "", text, flags=re.I)
-    text = re.sub(r"s*```$", "", text)
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
+    text = re.sub(r"\s*```$", "", text)
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("Không thấy JSON object")
@@ -98,8 +102,8 @@ def validate_draft(data):
 
     name = " ".join(str(data.get("name") or "").split())
     desc = " ".join(str(data.get("description") or data.get("desc") or "").replace("<", "").replace(">", "").split())
-    desc = re.sub(r"^(?:mô tả|description)s*:s*", "", desc, flags=re.I)
-    desc = re.sub(r"Lóts*:", "lót:", desc, flags=re.I)
+    desc = re.sub(r"^(?:mô tả|description)\s*:\s*", "", desc, flags=re.I)
+    desc = re.sub(r"Lót\s*:\s*", "lót: ", desc, flags=re.I)
 
     if not name:
         return "AI không trả về tên preset.", None
@@ -169,7 +173,7 @@ Chỉ mô tả trang phục, không mô tả hành vi tình dục/bộ phận si
     return "Không đọc được ảnh tham khảo. Thử ảnh khác hoặc mô tả bằng chữ.", ""
 
 
-async def generate_draft(idea, bot_name="Hoshino", base_outfit="", image_desc="", nsfw=False):
+async def generate_draft(idea, bot_name="Hoshino", base_outfit="", image_desc="", references="", nsfw=False, status_cb=None):
     idea = " ".join(str(idea or "").split())
     base_outfit = " ".join(str(base_outfit or "").split())[:2000]
     image_desc = " ".join(str(image_desc or "").split())[:2000]
@@ -192,23 +196,31 @@ async def generate_draft(idea, bot_name="Hoshino", base_outfit="", image_desc=""
             "role": "user",
             "content": USER_PROMPT.format(
                 base_outfit=base_outfit or "(không có)",
+                references=(references or "(không có)")[:8000],
                 image_desc=image_desc or "(không có)",
                 idea=idea,
             ),
         },
     ]
+    async def emit(stage, detail):
+        if status_cb is not None:
+            try:
+                await status_cb(stage, detail)
+            except Exception:
+                logger.exception("AI outfit status callback failed")
+
+    await emit("preset", "Đang đọc preset tham khảo (mặc định + custom)...")
     last_error = ""
     for attempt in range(2):
         try:
-            resp = await client_ai.chat.completions.create(
-                model=config.MODEL_NAME,
-                messages=messages,
+            await emit("generate", f"Đang viết draft (lần {attempt + 1})...")
+            raw = await complete_with_web(
+                messages,
+                status_cb=status_cb,
                 temperature=0.85,
                 max_tokens=1800,
-                timeout=45,
-                reasoning_effort="minimal",
+                references=references,
             )
-            raw = (resp.choices[0].message.content or "").strip()
             data = _parse_json(raw)
             err, draft = validate_draft(data)
             if not err:
@@ -216,6 +228,7 @@ async def generate_draft(idea, bot_name="Hoshino", base_outfit="", image_desc=""
                 return None, draft
             last_error = err
             logger.warning("AI outfit draft invalid (attempt %s): %s", attempt + 1, err)
+            await emit("validate", f"Kết quả chưa đúng, đang sửa: {err[:120]}")
             messages.append({"role": "assistant", "content": raw[:4000]})
             messages.append({"role": "user", "content": f"Output trước lỗi: {err}\nHãy sửa và trả lại đúng JSON schema, chỉ JSON."})
         except Exception as e:

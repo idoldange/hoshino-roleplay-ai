@@ -144,7 +144,7 @@ SCENE_TOOL_SCHEMA = {
                 "preset": {
                     "type": "string",
                     "enum": list(scenes.PRESETS.keys()),
-                    "description": "Preset scene khi mode='preset'. Enum cập nhật realtime theo kênh.",
+                    "description": "Preset scene khi mode='preset'. Enum cập nhật realtime theo preset + custom của user.",
                 },
                 "description": {
                     "type": "string",
@@ -166,10 +166,10 @@ SCENE_RESET_TOOL_SCHEMA = {
 }
 
 
-async def refresh_scene_schema(channel_id):
+async def refresh_scene_schema(channel_id, uid=None):
     """Cập nhật enum 'preset' theo preset + custom scene hiện có của kênh."""
     try:
-        values = await scenes.available_scene_values(channel_id)
+        values = await scenes.available_scene_values(channel_id, uid)
     except Exception:
         values = list(scenes.PRESETS.keys())
     SCENE_TOOL_SCHEMA["function"]["parameters"]["properties"]["preset"]["enum"] = values or list(scenes.PRESETS.keys())
@@ -376,11 +376,11 @@ async def execute_tool_call(name: str, args: dict, author_id: int, channel_id: i
     if name == "scene_set":
         if channel_id is None:
             return "[Không xác định được kênh để đổi scene]"
-        return await scenes.tool_set_scene(channel_id, args)
+        return await scenes.tool_set_scene(channel_id, args, author_id)
     if name == "scene_reset":
         if channel_id is None:
             return "[Không xác định được kênh để xoá scene]"
-        return await scenes.tool_reset_scene(channel_id)
+        return await scenes.tool_reset_scene(channel_id, author_id)
     if name == "read_wiki":
         return await tool_read_wiki(args.get("file", ""))
     if name == "set_action_style":

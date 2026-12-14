@@ -8,11 +8,16 @@ from pathlib import Path
 
 import discord
 
-from client import db
+from client import bot, db
+import config
+import scene_ai
 
 SETTING_KEY = "scene:state"
+USER_SETTING_KEY = "scene:user_state"
+AI_COOLDOWN_SECONDS = 15
 MAX_CUSTOM, MAX_NAME, MAX_DESC, MAX_SELECT = 10, 40, 1200, 25
 PANEL_COLOR = 0x8AB4F8
+_AI_LAST = {}
 
 PRESETS = json.loads(
     (Path(__file__).parent / "scenes" / "presets.json").read_text(encoding="utf-8")
@@ -36,23 +41,48 @@ def _default_state():
     return {"current": {"type": "unset"}, "custom": []}
 
 
-def _clean_state(state):
-    if not isinstance(state, dict):
-        state = {}
-    custom = []
-    for item in (state.get("custom") if isinstance(state.get("custom"), list) else [])[:MAX_CUSTOM]:
+def _clean_custom(custom):
+    items = []
+    for item in (custom if isinstance(custom, list) else [])[:MAX_CUSTOM]:
         if not isinstance(item, dict):
             continue
         cid = str(item.get("id") or "").strip()
         name = sanitize(item.get("name"), MAX_NAME)
         desc = sanitize(item.get("desc"))
         if cid and name and desc:
-            custom.append({"id": cid, "name": name, "desc": desc, "created_at": item.get("created_at") or 0})
+            items.append({"id": cid, "name": name, "desc": desc, "created_at": item.get("created_at") or 0})
+    return items
+
+
+def _clean_state(state):
+    if not isinstance(state, dict):
+        state = {}
     current = state.get("current") if isinstance(state.get("current"), dict) else {"type": "unset"}
-    return {"current": current, "custom": custom}
+    return {"current": current, "custom": _clean_custom(state.get("custom"))}
 
 
-async def get_state(channel_id):
+async def get_user_custom(uid):
+    if uid is None:
+        return []
+    raw = await db.get_setting(int(uid), USER_SETTING_KEY)
+    try:
+        state = json.loads(raw) if raw else {}
+    except Exception:
+        state = {}
+    return _clean_custom(state.get("custom") if isinstance(state, dict) else None)
+
+
+async def save_user_custom(uid, custom):
+    if uid is None:
+        return
+    await db.set_setting(
+        int(uid),
+        USER_SETTING_KEY,
+        json.dumps({"custom": _clean_custom(custom)}, ensure_ascii=False, separators=(",", ":")),
+    )
+
+
+async def get_state(channel_id, uid=None):
     if channel_id is None:
         return _default_state()
     raw = await db.get_channel_setting(int(channel_id), SETTING_KEY)
@@ -60,16 +90,25 @@ async def get_state(channel_id):
         state = json.loads(raw) if raw else {}
     except Exception:
         state = {}
-    return _clean_state(state)
+    channel = _clean_state(state)
+    if uid is None:
+        return channel
+    user_custom = await get_user_custom(uid)
+    if not user_custom and channel["custom"]:
+        user_custom = channel["custom"]
+        await save_user_custom(uid, user_custom)
+        await save_state(channel_id, {"current": channel["current"]})
+    return {"current": channel["current"], "custom": user_custom}
 
 
 async def save_state(channel_id, state):
     if channel_id is None:
         return
+    current = _clean_state(state)["current"]
     await db.set_channel_setting(
         int(channel_id),
         SETTING_KEY,
-        json.dumps(_clean_state(state), ensure_ascii=False, separators=(",", ":")),
+        json.dumps({"current": current}, ensure_ascii=False, separators=(",", ":")),
     )
 
 
@@ -87,6 +126,15 @@ def resolve_state(state):
             }
     if cur.get("type") == "custom":
         cid = str(cur.get("id") or "")
+        snap = sanitize(cur.get("desc"))
+        if snap:
+            return {
+                "label": sanitize(cur.get("name"), MAX_NAME) or "Custom",
+                "desc": snap,
+                "source": "custom",
+                "key": None,
+                "id": cid,
+            }
         for item in (state or {}).get("custom", []):
             if item["id"] == cid:
                 return {"label": item["name"], "desc": item["desc"], "source": "custom", "key": None, "id": cid}
@@ -112,83 +160,106 @@ def find_custom(state, text):
     return None
 
 
-async def set_preset(channel_id, key, allow_locked=False):
+async def set_preset(channel_id, key, allow_locked=False, uid=None):
     preset = PRESETS.get(key)
     if not preset:
         return "Preset không tồn tại.", ""
     if preset.get("locked") and not allow_locked:
         return "Preset này đang khóa.", ""
-    state = await get_state(channel_id)
+    state = await get_state(channel_id, uid)
     state["current"] = {"type": "preset", "key": key}
     await save_state(channel_id, state)
     return None, preset["name"]
 
 
-async def set_custom(channel_id, cid):
-    state = await get_state(channel_id)
+async def set_custom(channel_id, cid, uid=None):
+    state = await get_state(channel_id, uid)
     for item in state["custom"]:
         if item["id"] == cid:
-            state["current"] = {"type": "custom", "id": cid}
+            state["current"] = {
+                "type": "custom",
+                "id": cid,
+                "uid": int(uid) if uid is not None else None,
+                "name": item["name"],
+                "desc": item["desc"],
+            }
             await save_state(channel_id, state)
             return None, item["name"]
     return "Không tìm thấy preset scene tự chọn.", ""
 
 
-async def set_temp(channel_id, desc):
+async def set_temp(channel_id, desc, uid=None):
     desc = sanitize(desc)
     if not desc:
         return "Mô tả scene trống."
-    state = await get_state(channel_id)
+    state = await get_state(channel_id, uid)
     state["current"] = {"type": "temp", "desc": desc}
     await save_state(channel_id, state)
     return None
 
 
-async def add_custom(channel_id, name, desc):
+async def add_custom(channel_id, uid, name, desc, equip=True):
     name, desc = sanitize(name, MAX_NAME), sanitize(desc)
     if not name or not desc:
         return "Tên và mô tả không được trống.", ""
-    state = await get_state(channel_id)
-    if len(state["custom"]) >= MAX_CUSTOM:
+    custom = await get_user_custom(uid)
+    if len(custom) >= MAX_CUSTOM:
         return f"Đã đủ {MAX_CUSTOM} preset scene tự chọn, xoá bớt trước nhé.", ""
-    if any(_key(item["name"]) == _key(name) for item in state["custom"]):
+    if any(_key(item["name"]) == _key(name) for item in custom):
         return "Tên preset scene này đã có rồi.", ""
     cid = uuid.uuid4().hex[:8]
-    state["custom"].append({"id": cid, "name": name, "desc": desc, "created_at": int(time.time())})
-    state["current"] = {"type": "custom", "id": cid}
-    await save_state(channel_id, state)
+    custom.append({"id": cid, "name": name, "desc": desc, "created_at": int(time.time())})
+    await save_user_custom(uid, custom)
+    if equip:
+        state = await get_state(channel_id, uid)
+        state["current"] = {
+            "type": "custom", "id": cid, "uid": int(uid) if uid is not None else None,
+            "name": name, "desc": desc,
+        }
+        await save_state(channel_id, state)
     return None, cid
 
 
-async def edit_custom(channel_id, cid, name, desc):
+async def edit_custom(channel_id, uid, cid, name, desc):
     name, desc = sanitize(name, MAX_NAME), sanitize(desc)
     if not name or not desc:
         return "Tên và mô tả không được trống."
-    state = await get_state(channel_id)
-    for item in state["custom"]:
+    custom = await get_user_custom(uid)
+    for item in custom:
         if item["id"] == cid:
-            if any(x["id"] != cid and _key(x["name"]) == _key(name) for x in state["custom"]):
+            if any(x["id"] != cid and _key(x["name"]) == _key(name) for x in custom):
                 return "Tên preset scene này đã có rồi."
             item["name"], item["desc"] = name, desc
-            await save_state(channel_id, state)
+            await save_user_custom(uid, custom)
+            state = await get_state(channel_id, uid)
+            cur = state.get("current") or {}
+            if str(cur.get("id") or "") == cid and (cur.get("uid") in (None, int(uid))):
+                state["current"] = {
+                    "type": "custom", "id": cid, "uid": int(uid) if uid is not None else None,
+                    "name": name, "desc": desc,
+                }
+                await save_state(channel_id, state)
             return None
     return "Không tìm thấy preset scene tự chọn."
 
 
-async def delete_custom(channel_id, cid):
-    state = await get_state(channel_id)
-    before = len(state["custom"])
-    state["custom"] = [item for item in state["custom"] if item["id"] != cid]
-    if len(state["custom"]) == before:
+async def delete_custom(channel_id, uid, cid):
+    custom = await get_user_custom(uid)
+    before = len(custom)
+    custom = [item for item in custom if item["id"] != cid]
+    if len(custom) == before:
         return "Không tìm thấy preset scene tự chọn."
-    if (state.get("current") or {}).get("id") == cid:
+    await save_user_custom(uid, custom)
+    state = await get_state(channel_id, uid)
+    cur = state.get("current") or {}
+    if str(cur.get("id") or "") == cid and (cur.get("uid") in (None, int(uid))):
         state["current"] = {"type": "unset"}
-    await save_state(channel_id, state)
+        await save_state(channel_id, state)
     return None
 
 
-async def reset(channel_id):
-    state = await get_state(channel_id)
+async def reset(channel_id, uid=None):
+    state = await get_state(channel_id, uid)
     state["current"] = {"type": "unset"}
     await save_state(channel_id, state)
 
@@ -204,17 +275,28 @@ def scene_catalog(state):
     return catalog
 
 
-async def available_scene_values(channel_id):
-    state = await get_state(channel_id)
+async def available_scene_values(channel_id, uid=None):
+    state = await get_state(channel_id, uid)
     return [item["value"] for item in scene_catalog(state)]
+
+
+async def reference_catalog(uid=None):
+    lines = []
+    for key, preset in PRESETS.items():
+        if preset.get("locked"):
+            continue
+        lines.append(f"- [preset] {preset['name']} ({key}): {sanitize(preset['desc'], 700)}")
+    for item in await get_user_custom(uid):
+        lines.append(f"- [custom] {item['name']} (custom:{item['id']}): {sanitize(item['desc'], 700)}")
+    return "\n".join(lines)[:8000]
 
 
 def _preset_summary():
     return ", ".join(f"{key} ({preset['name']})" for key, preset in PRESETS.items() if not preset.get("locked"))
 
 
-async def prompt_block(channel_id):
-    state = await get_state(channel_id)
+async def prompt_block(channel_id, uid=None):
+    state = await get_state(channel_id, uid)
     current = resolve_state(state)
     if current["source"] == "unset":
         return ""
@@ -227,7 +309,7 @@ async def prompt_block(channel_id):
     ]
     if state["custom"]:
         parts.append(
-            "- Preset riêng của kênh: "
+            "- Preset riêng của user: "
             + ", ".join(f"{item['name']} (custom:{item['id']})" for item in state["custom"])
         )
     parts.append(
@@ -240,34 +322,34 @@ async def prompt_block(channel_id):
     return "\n".join(parts)
 
 
-async def tool_set_scene(channel_id, args):
+async def tool_set_scene(channel_id, args, uid=None):
     mode = str(args.get("mode") or "").strip().lower()
     if mode == "preset":
         key = str(args.get("preset") or "").strip()
         if not key:
             return "Thiếu preset. Hãy chọn một giá trị trong enum 'preset'."
         if key.startswith("custom:"):
-            err, label = await set_custom(channel_id, key.split(":", 1)[1])
+            err, label = await set_custom(channel_id, key.split(":", 1)[1], uid)
         else:
-            err, label = await set_preset(channel_id, key)
+            err, label = await set_preset(channel_id, key, uid=uid)
         if err:
             return err
-        state = await get_state(channel_id)
+        state = await get_state(channel_id, uid)
         desc = resolve_state(state)["desc"]
         return f"Đã đổi scene của kênh sang **{label}**.\nMô tả: {desc}"
     if mode == "temp":
         desc = sanitize(args.get("description"))
         if not desc:
             return "Thiếu 'description'. Với mode='temp', phải gửi TOÀN BỘ mô tả scene hiện tại."
-        err = await set_temp(channel_id, desc)
+        err = await set_temp(channel_id, desc, uid)
         if err:
             return err
         return f"Đã đặt scene tạm cho kênh.\nMô tả: {desc}"
     return "mode phải là 'preset' hoặc 'temp'."
 
 
-async def tool_reset_scene(channel_id):
-    await reset(channel_id)
+async def tool_reset_scene(channel_id, uid=None):
+    await reset(channel_id, uid)
     return "Đã xoá scene hiện tại của kênh."
 
 
@@ -281,24 +363,26 @@ def _panel_embed(state):
             body += "\n*Cảnh tạm chưa lưu. Bấm **Lưu preset** để đặt tên.*"
     description = (
         f"**Scene hiện tại**\n{body}\n\n"
-        "Chọn preset bên dưới để đổi scene. **Thêm/Sửa** tạo preset riêng cho kênh; "
+        "Chọn preset bên dưới để đổi scene. **Thêm/Sửa** tạo preset riêng của bạn (dùng được ở mọi kênh); "
         "**Temp** đặt cảnh tạm không lưu vào danh sách preset."
     )
     embed = discord.Embed(title="🎬 Scene của kênh", description=description[:4096], color=PANEL_COLOR)
-    embed.set_footer(text=f"Preset riêng: {len(state.get('custom', []))}/{MAX_CUSTOM} · Scene dùng chung cho cả kênh")
+    embed.set_footer(text=f"Preset riêng của bạn: {len(state.get('custom', []))}/{MAX_CUSTOM} · Scene hiện tại dùng chung cho cả kênh")
     return embed
 
 
-async def _refresh_panel(it, panel, channel_id):
-    state = await get_state(channel_id)
-    view = SceneView(channel_id, state)
+async def _refresh_panel(it, panel, channel_id, uid=None, back_view=None):
+    uid = uid or int(it.user.id)
+    state = await get_state(channel_id, uid)
+    view = SceneView(channel_id, uid, state, back_view=back_view)
     view.message = panel
     await panel.edit(embed=_panel_embed(state), view=view)
 
 
 class SceneSelect(discord.ui.Select):
-    def __init__(self, channel_id, state):
+    def __init__(self, channel_id, uid, state):
         self.channel_id = channel_id
+        self.uid = uid
         current = resolve_state(state)
         options = []
         for item in scene_catalog(state):
@@ -318,13 +402,318 @@ class SceneSelect(discord.ui.Select):
     async def callback(self, it):
         value = self.values[0]
         if value.startswith("p:"):
-            err, _label = await set_preset(self.channel_id, value[2:])
+            err, _label = await set_preset(self.channel_id, value[2:], uid=self.uid)
         else:
-            err, _label = await set_custom(self.channel_id, value[2:])
+            err, _label = await set_custom(self.channel_id, value[2:], self.uid)
         if err:
             await it.response.send_message(err, ephemeral=True)
             return
         await self.view._refresh_view(it)
+
+
+def _bot_name():
+    user = getattr(bot, "user", None)
+    return getattr(user, "display_name", None) or getattr(user, "name", None) or "Hina"
+
+
+async def _channel_nsfw_from_it(it):
+    from outfits import _channel_nsfw
+    return _channel_nsfw(getattr(it, "channel", None))
+
+
+def _ai_cooldown(uid):
+    now = time.time()
+    last = _AI_LAST.get(int(uid), 0)
+    if now - last < AI_COOLDOWN_SECONDS:
+        return False, int(AI_COOLDOWN_SECONDS - (now - last)) + 1
+    _AI_LAST[int(uid)] = now
+    return True, 0
+
+
+def _unique_scene_name(custom, name):
+    names = {_key(item["name"]) for item in custom}
+    base = sanitize(name, MAX_NAME) or "Scene AI"
+    if _key(base) not in names:
+        return base
+    for number in range(2, 100):
+        suffix = f" {number}"
+        candidate = (base[:MAX_NAME - len(suffix)] + suffix).strip()
+        if _key(candidate) not in names:
+            return candidate
+    return base[:MAX_NAME]
+
+
+def _scene_ai_embed(draft, idea):
+    embed = discord.Embed(
+        title="🪄 AI Scene Draft",
+        description=(
+            f"**Tên preset:** `{draft['name']}`\n\n"
+            f"**Mô tả:**\n{sanitize(draft['description'], 3500)}"
+        ),
+        color=PANEL_COLOR,
+    )
+    embed.set_footer(
+        text="Chưa lưu. Kiểm tra rồi bấm Lưu & dùng / Chỉ lưu. AI có web search/fetch (Jina) và đọc preset custom; vẫn nên gửi ảnh nếu muốn cực sát reference."
+    )
+    return embed
+
+
+
+def _ai_status_embed(stage, detail):
+    icons = {
+        "think": "🧠",
+        "preset": "📚",
+        "search": "🔎",
+        "fetch": "📄",
+        "generate": "🪄",
+        "validate": "🧩",
+    }
+    embed = discord.Embed(
+        title="🪄 AI đang tạo scene",
+        description=f"{icons.get(stage, '🪄')} {detail}",
+        color=PANEL_COLOR,
+    )
+    embed.set_footer(text="Cập nhật realtime • có thể mất vài chục giây")
+    return embed
+
+
+class SceneAIDraftView(discord.ui.View):
+    def __init__(self, channel_id, uid, idea, draft, image_desc="", panel=None):
+        super().__init__(timeout=300)
+        self.channel_id = channel_id
+        self.uid = uid
+        self.idea = idea
+        self.draft = draft
+        self.image_desc = image_desc
+        self.panel = panel
+
+    def _embed(self):
+        return _scene_ai_embed(self.draft, self.idea)
+
+    async def _refresh_scene_panel(self, it):
+        if self.panel is not None and getattr(self.panel, "message", None) is not None:
+            await _refresh_panel(it, self.panel.message, self.channel_id, self.uid, getattr(self.panel, "back_view", None))
+
+    @discord.ui.button(label="Lưu & dùng", emoji="✅", style=discord.ButtonStyle.success)
+    async def save_equip(self, it, button):
+        if it.user.id != self.uid:
+            await it.response.send_message("Không phải scene draft của bạn nha.", ephemeral=True)
+            return
+        await it.response.defer()
+        err, _cid = await add_custom(
+            self.channel_id, self.uid, self.draft["name"], self.draft["description"], equip=True
+        )
+        if err:
+            await it.followup.send(err, ephemeral=True)
+            return
+        await self._refresh_scene_panel(it)
+        await it.edit_original_response(
+            content=f"Đã lưu và dùng **{self.draft['name']}**.", embed=None, view=None
+        )
+
+    @discord.ui.button(label="Chỉ lưu", emoji="💾", style=discord.ButtonStyle.secondary)
+    async def save_only(self, it, button):
+        if it.user.id != self.uid:
+            await it.response.send_message("Không phải scene draft của bạn nha.", ephemeral=True)
+            return
+        await it.response.defer()
+        err, _cid = await add_custom(
+            self.channel_id, self.uid, self.draft["name"], self.draft["description"], equip=False
+        )
+        if err:
+            await it.followup.send(err, ephemeral=True)
+            return
+        await self._refresh_scene_panel(it)
+        await it.edit_original_response(
+            content=f"Đã lưu **{self.draft['name']}** (chưa dùng).", embed=None, view=None
+        )
+
+    @discord.ui.button(label="Tạo lại", emoji="🔁", style=discord.ButtonStyle.primary)
+    async def regenerate(self, it, button):
+        if it.user.id != self.uid:
+            await it.response.send_message("Không phải scene draft của bạn nha.", ephemeral=True)
+            return
+        await it.response.defer()
+        nsfw = await _channel_nsfw_from_it(it)
+
+        async def status(stage, detail):
+            try:
+                await it.edit_original_response(embed=_ai_status_embed(stage, detail))
+            except Exception:
+                pass
+
+        state = await get_state(self.channel_id, self.uid)
+        base = resolve_state(state)
+        err, draft = await scene_ai.generate_draft(
+            self.idea,
+            bot_name=_bot_name(),
+            base_scene=f"{base['label']}: {base['desc']}",
+            image_desc=self.image_desc,
+            references=await reference_catalog(self.uid),
+            nsfw=nsfw,
+            status_cb=status,
+        )
+        if err:
+            await it.followup.send(err, ephemeral=True)
+            return
+        draft["name"] = _unique_scene_name(state["custom"], draft["name"])
+        self.draft = draft
+        await it.edit_original_response(embed=self._embed(), view=self)
+
+    @discord.ui.button(label="Huỷ", emoji="✖️", style=discord.ButtonStyle.danger)
+    async def cancel(self, it, button):
+        if it.user.id != self.uid:
+            await it.response.send_message("Không phải scene draft của bạn nha.", ephemeral=True)
+            return
+        await it.response.edit_message(content="Đã huỷ draft scene.", embed=None, view=None)
+
+
+class SceneAIDraftModal(discord.ui.Modal, title="AI tạo preset scene"):
+    def __init__(self, panel):
+        super().__init__()
+        self.panel = panel
+        self.idea = discord.ui.TextInput(
+            placeholder="VD: quán cà phê tối, mưa ngoài cửa sổ, đèn vàng ấm...",
+            required=False,
+            style=discord.TextStyle.paragraph,
+            max_length=1500,
+        )
+        self.file_input = discord.ui.FileUpload(required=False, max_values=1)
+        self.add_item(
+            discord.ui.Label(
+                text="Ý tưởng scene",
+                description="Có thể để trống nếu upload ảnh tham khảo.",
+                component=self.idea,
+            )
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Ảnh tham khảo",
+                description="Hỗ trợ png/jpg/webp/gif, tối đa 1 ảnh.",
+                component=self.file_input,
+            )
+        )
+
+    async def on_submit(self, it):
+        if it.user.id != self.panel.uid:
+            await it.response.send_message("Không phải scene panel của bạn nha.", ephemeral=True)
+            return
+        ok, wait = _ai_cooldown(self.panel.uid)
+        if not ok:
+            await it.response.send_message(f"Đợi {wait}s nữa rồi thử lại nha.", ephemeral=True)
+            return
+        await it.response.send_message(embed=_ai_status_embed("think", "Đã nhận form, đang đọc ý tưởng/ảnh..."))
+        from outfits import _read_first_image
+        image_bytes, image_mime, image_err = await _read_first_image(
+            getattr(self.file_input, "values", []) or []
+        )
+        if image_err:
+            await it.edit_original_response(content=image_err, embed=None, view=None)
+            return
+        nsfw = await _channel_nsfw_from_it(it)
+        idea = " ".join(str(self.idea.value or "").split())
+        image_desc = ""
+        if image_bytes:
+            await it.edit_original_response(embed=_ai_status_embed("think", "Đang phân tích ảnh tham khảo..."))
+            err, image_desc = await scene_ai.describe_image(image_bytes, image_mime, nsfw=nsfw)
+            if err:
+                await it.edit_original_response(content=err, embed=None, view=None)
+                return
+        if not idea and not image_bytes:
+            await it.edit_original_response(
+                content="Nhập ý tưởng hoặc upload ảnh tham khảo nha.",
+                embed=None,
+                view=None,
+            )
+            return
+        await it.edit_original_response(embed=_ai_status_embed("preset", "Đang đọc preset tham khảo..."))
+        state = await get_state(self.panel.channel_id, self.panel.uid)
+        base = resolve_state(state)
+
+        async def status(stage, detail):
+            try:
+                await it.edit_original_response(embed=_ai_status_embed(stage, detail))
+            except Exception:
+                pass
+
+        err, draft = await scene_ai.generate_draft(
+            idea,
+            bot_name=_bot_name(),
+            base_scene=f"{base['label']}: {base['desc']}",
+            image_desc=image_desc,
+            references=await reference_catalog(self.panel.uid),
+            nsfw=nsfw,
+            status_cb=status,
+        )
+        if err:
+            await it.edit_original_response(content=err, embed=None, view=None)
+            return
+        draft["name"] = _unique_scene_name(state["custom"], draft["name"])
+        await it.edit_original_response(
+            content=None,
+            embed=_scene_ai_embed(draft, idea),
+            view=SceneAIDraftView(
+                self.panel.channel_id, self.panel.uid, idea, draft,
+                image_desc=image_desc, panel=self.panel,
+            ),
+        )
+
+
+async def start_ai_draft(message, idea):
+    uid = message.author.id
+    idea = " ".join(str(idea or "").split())
+    from outfits import _message_image
+    image_bytes, image_mime, image_err = await _message_image(message)
+    if image_err:
+        await message.channel.send(image_err)
+        return
+    if not idea and not image_bytes:
+        await message.channel.send(
+            f"Dùng: `{config.BOT_PREFIX} scene ai <ý tưởng>` (có thể đính kèm ảnh). "
+            "AI có web search/fetch (Jina) và đọc được cả preset custom của bạn; "
+            "VD: `!scene ai quán cà phê mưa tối, đèn vàng`."
+        )
+        return
+    ok, wait = _ai_cooldown(uid)
+    if not ok:
+        await message.channel.send(f"Đợi {wait}s nữa rồi thử lại nha.")
+        return
+    msg = await message.channel.send(embed=_ai_status_embed("think", "Đã nhận yêu cầu, đang xử lý..."))
+    nsfw = await _channel_nsfw_from_it(message)
+    image_desc = ""
+    if image_bytes:
+        await msg.edit(embed=_ai_status_embed("think", "Đang phân tích ảnh tham khảo..."))
+        err, image_desc = await scene_ai.describe_image(image_bytes, image_mime, nsfw=nsfw)
+        if err:
+            await msg.edit(content=err, embed=None)
+            return
+    state = await get_state(message.channel.id, uid)
+    base = resolve_state(state)
+
+    async def status(stage, detail):
+        try:
+            await msg.edit(embed=_ai_status_embed(stage, detail))
+        except Exception:
+            pass
+
+    err, draft = await scene_ai.generate_draft(
+        idea,
+        bot_name=_bot_name(),
+        base_scene=f"{base['label']}: {base['desc']}",
+        image_desc=image_desc,
+        references=await reference_catalog(uid),
+        nsfw=nsfw,
+        status_cb=status,
+    )
+    if err:
+        await msg.edit(content=err, embed=None)
+        return
+    draft["name"] = _unique_scene_name(state["custom"], draft["name"])
+    await msg.edit(
+        content=None,
+        embed=_scene_ai_embed(draft, idea),
+        view=SceneAIDraftView(message.channel.id, uid, idea, draft, image_desc=image_desc),
+    )
 
 
 class AddSceneModal(discord.ui.Modal, title="Thêm preset scene"):
@@ -346,7 +735,7 @@ class AddSceneModal(discord.ui.Modal, title="Thêm preset scene"):
 
     async def on_submit(self, it):
         await it.response.defer()
-        err, _cid = await add_custom(self.panel.channel_id, str(self.name), str(self.desc))
+        err, _cid = await add_custom(self.panel.channel_id, self.panel.uid, str(self.name), str(self.desc))
         if err:
             await it.followup.send(err, ephemeral=True)
             return
@@ -371,7 +760,7 @@ class EditSceneModal(discord.ui.Modal, title="Sửa preset scene"):
 
     async def on_submit(self, it):
         await it.response.defer()
-        err = await edit_custom(self.panel.channel_id, self.cid, str(self.name), str(self.desc))
+        err = await edit_custom(self.panel.channel_id, self.panel.uid, self.cid, str(self.name), str(self.desc))
         if err:
             await it.followup.send(err, ephemeral=True)
             return
@@ -394,7 +783,7 @@ class TempSceneModal(discord.ui.Modal, title="Đặt scene tạm"):
 
     async def on_submit(self, it):
         await it.response.defer()
-        err = await set_temp(self.panel.channel_id, str(self.desc))
+        err = await set_temp(self.panel.channel_id, str(self.desc), self.panel.uid)
         if err:
             await it.followup.send(err, ephemeral=True)
             return
@@ -408,7 +797,7 @@ class SaveTempSceneModal(discord.ui.Modal, title="Lưu cảnh tạm thành prese
         if default_name: self.name.default = default_name
     async def on_submit(self, it):
         await it.response.defer()
-        err, _cid = await add_custom(self.panel.channel_id, str(self.name), self.desc)
+        err, _cid = await add_custom(self.panel.channel_id, self.panel.uid, str(self.name), self.desc)
         if err: await it.followup.send(err, ephemeral=True); return
         await it.followup.send(f"Đã lưu thành preset **{str(self.name).strip()}**.", ephemeral=True)
         await _refresh_panel(it, self.panel.message, self.panel.channel_id)
@@ -422,7 +811,7 @@ class ConfirmDeleteView(discord.ui.View):
     @discord.ui.button(label="Xoá luôn", style=discord.ButtonStyle.danger)
     async def yes(self, it, button):
         await it.response.defer()
-        err = await delete_custom(self.panel.channel_id, self.cid)
+        err = await delete_custom(self.panel.channel_id, self.panel.uid, self.cid)
         if err:
             await it.followup.send(err, ephemeral=True)
             return
@@ -435,12 +824,13 @@ class ConfirmDeleteView(discord.ui.View):
 
 
 class SceneView(discord.ui.View):
-    def __init__(self, channel_id, state, back_view=None):
+    def __init__(self, channel_id, uid, state, back_view=None):
         super().__init__(timeout=180)
         self.channel_id = channel_id
+        self.uid = uid
         self.message = None
         self.back_view = back_view
-        self.add_item(SceneSelect(channel_id, state))
+        self.add_item(SceneSelect(channel_id, uid, state))
         if resolve_state(state).get("source") == "temp":
             save = discord.ui.Button(label="Lưu preset", emoji="💾", style=discord.ButtonStyle.success, row=2)
             save.callback = self._save_temp
@@ -456,14 +846,17 @@ class SceneView(discord.ui.View):
             button = discord.ui.Button(label=label, emoji=emoji, style=style)
             button.callback = callback
             self.add_item(button)
+        b = discord.ui.Button(label="AI tạo", emoji="🪄", style=discord.ButtonStyle.success, row=2)
+        b.callback = self._ai
+        self.add_item(b)
         if self.back_view:
             back = discord.ui.Button(label="↩️ Quay lại cấu hình", style=discord.ButtonStyle.secondary)
             back.callback = self._back_config
             self.add_item(back)
 
     async def _refresh_view(self, it):
-        state = await get_state(self.channel_id)
-        view = SceneView(self.channel_id, state, back_view=self.back_view)
+        state = await get_state(self.channel_id, self.uid)
+        view = SceneView(self.channel_id, self.uid, state, back_view=self.back_view)
         view.message = it.message
         await it.response.edit_message(embed=_panel_embed(state), view=view)
 
@@ -471,7 +864,7 @@ class SceneView(discord.ui.View):
         await it.response.send_modal(AddSceneModal(self))
 
     async def _edit(self, it):
-        state = await get_state(self.channel_id)
+        state = await get_state(self.channel_id, self.uid)
         current = resolve_state(state)
         if current["source"] == "custom":
             item = next((x for x in state["custom"] if x["id"] == current["id"]), None)
@@ -489,13 +882,13 @@ class SceneView(discord.ui.View):
         )
 
     async def _temp(self, it):
-        state = await get_state(self.channel_id)
+        state = await get_state(self.channel_id, self.uid)
         current = resolve_state(state)
         default = current["desc"] if current["source"] == "temp" else ""
         await it.response.send_modal(TempSceneModal(self, default))
 
     async def _save_temp(self, it):
-        state = await get_state(self.channel_id)
+        state = await get_state(self.channel_id, self.uid)
         current = resolve_state(state)
         if current.get("source") != "temp":
             await it.response.send_message("Hiện không phải cảnh tạm để lưu.", ephemeral=True)
@@ -504,10 +897,10 @@ class SceneView(discord.ui.View):
         await it.response.send_modal(SaveTempSceneModal(self, current["desc"], default))
 
     async def _delete(self, it):
-        state = await get_state(self.channel_id)
+        state = await get_state(self.channel_id, self.uid)
         current = resolve_state(state)
         if current["source"] != "custom":
-            await it.response.send_message("Chỉ xoá được preset scene tự chọn của kênh thôi.", ephemeral=True)
+            await it.response.send_message("Chỉ xoá được preset scene tự chọn của bạn thôi.", ephemeral=True)
             return
         await it.response.send_message(
             f"Xoá preset scene **{current['label']}**?",
@@ -515,8 +908,14 @@ class SceneView(discord.ui.View):
             ephemeral=True,
         )
 
+    async def _ai(self, it):
+        if it.user.id != self.uid:
+            await it.response.send_message("Không phải scene panel của bạn nha.", ephemeral=True)
+            return
+        await it.response.send_modal(SceneAIDraftModal(self))
+
     async def _reset(self, it):
-        await reset(self.channel_id)
+        await reset(self.channel_id, self.uid)
         await self._refresh_view(it)
 
     async def _close(self, it):
@@ -529,18 +928,24 @@ class SceneView(discord.ui.View):
 
 
 async def open_panel(interaction, back_view=None):
-    state = await get_state(interaction.channel.id)
-    view = SceneView(interaction.channel.id, state, back_view=back_view)
+    uid = interaction.user.id
+    state = await get_state(interaction.channel.id, uid)
+    view = SceneView(interaction.channel.id, uid, state, back_view=back_view)
     view.message = interaction.message
     await interaction.response.edit_message(embed=_panel_embed(state), view=view)
     return view
 
 
 async def send_panel(message):
-    state = await get_state(message.channel.id)
-    view = SceneView(message.channel.id, state)
+    uid = message.author.id
+    state = await get_state(message.channel.id, uid)
+    view = SceneView(message.channel.id, uid, state)
     view.message = await message.channel.send(embed=_panel_embed(state), view=view)
 
 
 async def handle(message, arg=""):
+    arg = (arg or "").strip()
+    if arg.lower() == "ai" or arg.lower().startswith("ai "):
+        await start_ai_draft(message, arg[3:].strip())
+        return
     await send_panel(message)
