@@ -11,6 +11,8 @@ from affection import affection
 SETTING_KEY = "outfit:state"
 DEFAULT_KEY = "abydos"
 MAX_CUSTOM, MAX_NAME, MAX_SELECT = 10, 30, 25
+LOT_LUST_REQUIRED = 4
+LOT_BOND_REQUIRED = 20
 MAX_SCENE = 300
 SCENE_TTL_SECONDS = 6 * 3600
 
@@ -471,11 +473,15 @@ async def _owner_ok(it, uid):
         await it.response.send_message("Tủ đồ này không phải của bạn nha.", ephemeral=True); return False
     return True
 
-def _public_desc(desc, lust):
-    """An phan lot: khoi panel khi Lust nen < 4 (easter egg)."""
-    if int(lust or 0) >= 4:
+def _public_desc(desc, lust, bond=0):
+    """An phan lot: mo khi Lust >= 4 hoac Bond >= 20."""
+    try:
+        bond = float(bond or 0)
+    except (TypeError, ValueError):
+        bond = 0.0
+    if int(lust or 0) >= LOT_LUST_REQUIRED or bond >= LOT_BOND_REQUIRED:
         return desc
-    i = desc.find("lót:")
+    i = desc.lower().find("lót:")
     return desc[:i].rstrip("; ").rstrip() if i >= 0 else desc
 
 def _short_desc(text, limit=3500):
@@ -809,10 +815,10 @@ async def start_ai_draft(message, idea):
 
 
 
-def _panel_embed(state, lust=0, locks=None):
+def _panel_embed(state, lust=0, locks=None, bond=0):
     c = resolve_state(state)
     locks = locks or {}
-    current_desc = _short_desc(_public_desc(c["desc"], lust))
+    current_desc = _short_desc(_public_desc(c["desc"], lust, bond))
     if c.get("source") == "preset":
         lock = locks.get(c.get("key")) or {}
         if lock.get("locked"):
@@ -828,7 +834,8 @@ async def _refresh_panel(it, panel, uid, back_view=None, nsfw=None):
         nsfw = _channel_nsfw(getattr(it, "channel", None))
     await reset_nsfw_for_sfw(uid, nsfw)
     s = await get_state(uid); locks = await preset_lock_map(uid); v = OutfitView(uid, s, back_view=back_view, locks=locks, nsfw=nsfw); v.message = panel
-    await panel.edit(embed=_panel_embed(s, await db.get_lust_level(uid), locks), view=v)
+    bond = float(affection.get_bond(int(uid)) or 0)
+    await panel.edit(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond), view=v)
 
 class OutfitSelect(discord.ui.Select):
     def __init__(self, uid, state, locks=None, nsfw=False):
@@ -931,7 +938,8 @@ class OutfitView(discord.ui.View):
             reset_scene_outfit(it.channel.id)
         await reset_nsfw_for_sfw(self.uid, self.nsfw)
         s = await get_state(self.uid); locks = await preset_lock_map(self.uid); v = OutfitView(self.uid, s, back_view=self.back_view, locks=locks, nsfw=self.nsfw); v.message = it.message
-        await it.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(self.uid), locks), view=v)
+        bond = float(affection.get_bond(int(self.uid)) or 0)
+        await it.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(self.uid), locks, bond), view=v)
     async def _back_to_config(self, it):
         if self.back_view is None: return
         if not await _owner_ok(it, self.uid): return
@@ -971,7 +979,8 @@ async def send_panel(message):
     nsfw = _channel_nsfw(message.channel)
     await reset_nsfw_for_sfw(uid, nsfw)
     s = await get_state(uid); locks = await preset_lock_map(uid); v = OutfitView(uid, s, locks=locks, nsfw=nsfw)
-    v.message = await message.channel.send(embed=_panel_embed(s, await db.get_lust_level(uid), locks), view=v)
+    bond = float(affection.get_bond(int(uid)) or 0)
+    v.message = await message.channel.send(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond), view=v)
 
 async def open_panel(interaction, uid, back_view=None):
     nsfw = _channel_nsfw(getattr(interaction, "channel", None))
@@ -979,7 +988,8 @@ async def open_panel(interaction, uid, back_view=None):
     s = await get_state(uid); locks = await preset_lock_map(uid)
     v = OutfitView(uid, s, back_view=back_view, locks=locks, nsfw=nsfw)
     v.message = interaction.message
-    await interaction.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(uid), locks), view=v)
+    bond = float(affection.get_bond(int(uid)) or 0)
+    await interaction.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond), view=v)
     return v
 
 async def handle(message, arg):
