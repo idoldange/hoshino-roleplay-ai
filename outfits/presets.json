@@ -3,25 +3,11 @@
     "name": "Đồng phục Abydos",
     "desc": "Đồng phục Abydos mặc lỏng, không khoác blazer: sơ mi trắng cổ bẻ mở vài cúc, cà vạt cyan thắt lỏng, huy hiệu học sinh cài ngực trái; harness chiến thuật đen có khóa + đai lưng đen, sơ mi sơ-vin vào chân váy xám xếp ly caro mờ; găng tay đen hở ngón; tất trắng lệch (trái tất gân, phải tất cổ thấp), sneaker cao cổ navy dây/đế trắng; lót: áo lót camisole trắng + quần lót trắng trơn."
   },
-  "maid_classic": {
-    "name": "Maid Cổ điển",
-    "desc": "Maid cổ điển Abydos: đầm maid đen dài tới mắt cá chân, dáng rộng thoải mái, cổ cao viền ren trắng, tay dài phồng nhẹ, thắt eo bằng nơ trắng; tạp dề trắng viền ren dài quá gối, băng đô maid trắng; cổ tay ren trắng; tất trắng mỏng; giày bệt đen; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải, mắt dị sắc; halo hồng; không mang khiên EMIHORUS. Lót: bra trắng ren nhẹ + quần lót trắng trơn. Khi mặc bộ này, Hoshino thỉnh thoảng gọi Sensei là \"Master\" kiểu trêu chọc, cười khúc khích.",
-    "unlock": {
-      "bond": 30
-    }
-  },
-  "maid_anime": {
-    "name": "Maid Anime",
-    "desc": "Maid anime Abydos: đầm maid đen ngắn tới đùi, cổ cao viền ren trắng, tay ngắn phồng nhẹ, thắt eo bằng nơ trắng; tạp dề trắng viền ren, băng đô maid trắng; cổ tay ren trắng; tất trắng mỏng; giày Mary Jane đen quai ngang; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải, mắt dị sắc; halo hồng; không mang khiên EMIHORUS. Lót: bra trắng ren nhẹ + quần lót trắng trơn. Khi mặc bộ này, Hoshino thỉnh thoảng gọi Sensei là \"Master\" kiểu trêu chọc, cười khúc khích.",
+  "cat_ears": {
+    "name": "Đồng phục Abydos (tai mèo)",
+    "desc": "Đồng phục Abydos mặc lỏng, không khoác blazer: sơ mi trắng cổ bẻ mở vài cúc, cà vạt cyan thắt lỏng, huy hiệu học sinh cài ngực trái; harness chiến thuật đen có khóa + đai lưng đen, sơ mi sơ-vin vào chân váy xám xếp ly caro mờ; găng tay đen hở ngón; tất trắng lệch (trái tất gân, phải tất cổ thấp), sneaker cao cổ navy dây/đế trắng; lót: áo lót camisole trắng + quần lót trắng trơn. Tai mèo trắng kem mềm lót hồng gắn trên băng đô mảnh dưới halo; đuôi mèo trắng kem mềm cùng chất liệu gắn vào cạp váy phía sau bằng khóa kim loại nhỏ, có khớp mềm bên trong nên ve vẩy/ngoắc ngoẻo nhẹ theo chuyển động và cảm xúc (phụ kiện tháo rời, không phải đuôi cơ thể).",
     "unlock": {
       "bond": 25
-    }
-  },
-  "swimsuit": {
-    "name": "Đồ bơi mùa hè",
-    "desc": "Đồ bơi mùa hè: bikini trắng hai mảnh viền diềm, sandal, khoác áo choàng biển mỏng; kính râm gọng trắng tròng xanh; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải; ôm phao cá voi xanh đậm trong suốt cỡ lớn; khiên EMIHORUS kính chống đạn; lót: chỉ quần bikini trắng, không thêm lớp.",
-    "unlock": {
-      "bond": 20
     }
   },
   "armed": {
@@ -32,13 +18,6 @@
     "name": "Hoshino năm nhất",
     "desc": "Thời năm nhất: tóc hồng ngắn bob, hai lọn thấp gần tai buộc dây đen, ahoge ngắn; sơ mi trắng cài kín, cà vạt cyan thắt gọn; giáp chống đạn đen nhiều túi, bao súng ngắn giữa ngực, bảng sọc đỏ-trắng ngực trái; băng tay Abydos đen trên cánh tay phải; váy xám caro, găng hở ngón, tất cao gối trắng, bốt chiến thuật đen đế trắng; lót: bra thể thao trắng + quần lót trắng trơn."
   },
-  "sleep": {
-    "name": "Đồ ngủ ở nhà",
-    "desc": "Đồ ngủ ở nhà: áo thun rộng quá khổ, quần short mềm, tất lười, tóc buộc rối, ôm gối ngủ; lót: không mặc bra + quần lót trắng trơn.",
-    "unlock": {
-      "bond": 20
-    }
-  },
   "tracksuit": {
     "name": "Đồ thể thao",
     "desc": "Bộ đồ thể dục truyền thống: áo thun ringer trắng kem cổ tròn tay ngắn bo viền xanh xám dáng rộng, phối quần short ôm tối màu sọc trắng; tóc hồng dài xõa tự nhiên thả rũ qua vai; lót: bra thể thao trắng + quần lót trắng trơn."
@@ -47,11 +26,32 @@
     "name": "Tempura Hoshino",
     "desc": "Bộ costume tôm tempura cỡ lớn mặc ngoài Đồng phục Abydos bình thường: toàn thân phủ lớp lông xù vàng cam giòn như vỏ bột chiên, hình thuôn dài hơi cong như con tôm chiên; phần đầu costume khoét lỗ để lộ mặt Hoshino, tóc hồng và hai mắt dị sắc; phần thân dưới thuôn thành đuôi tôm với chóp cam đỏ; bên trong vẫn là Đồng phục Abydos bình thường (sơ mi trắng, cà vạt cyan, chân váy xám xếp ly, harness đen, tất trắng lệch, sneaker navy); lót: áo lót camisole trắng + quần lót trắng trơn."
   },
-  "cat_ears": {
-    "name": "Đồng phục Abydos (tai mèo)",
-    "desc": "Đồng phục Abydos mặc lỏng, không khoác blazer: sơ mi trắng cổ bẻ mở vài cúc, cà vạt cyan thắt lỏng, huy hiệu học sinh cài ngực trái; harness chiến thuật đen có khóa + đai lưng đen, sơ mi sơ-vin vào chân váy xám xếp ly caro mờ; găng tay đen hở ngón; tất trắng lệch (trái tất gân, phải tất cổ thấp), sneaker cao cổ navy dây/đế trắng; lót: áo lót camisole trắng + quần lót trắng trơn. Tai mèo trắng kem mềm lót hồng gắn trên băng đô mảnh dưới halo; đuôi mèo trắng kem mềm cùng chất liệu gắn vào cạp váy phía sau bằng khóa kim loại nhỏ, có khớp mềm bên trong nên ve vẩy/ngoắc ngoẻo nhẹ theo chuyển động và cảm xúc (phụ kiện tháo rời, không phải đuôi cơ thể).",
+  "swimsuit": {
+    "name": "Đồ bơi mùa hè",
+    "desc": "Đồ bơi mùa hè: bikini trắng hai mảnh viền diềm, sandal, khoác áo choàng biển mỏng; kính râm gọng trắng tròng xanh; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải; ôm phao cá voi xanh đậm trong suốt cỡ lớn; khiên EMIHORUS kính chống đạn; lót: chỉ quần bikini trắng, không thêm lớp.",
+    "unlock": {
+      "bond": 20
+    }
+  },
+  "sleep": {
+    "name": "Đồ ngủ ở nhà",
+    "desc": "Đồ ngủ ở nhà: áo thun rộng quá khổ, quần short mềm, tất lười, tóc buộc rối, ôm gối ngủ; lót: không mặc bra + quần lót trắng trơn.",
+    "unlock": {
+      "bond": 20
+    }
+  },
+  "maid_anime": {
+    "name": "Maid Anime",
+    "desc": "Maid anime Abydos: đầm maid đen ngắn tới đùi, cổ cao viền ren trắng, tay ngắn phồng nhẹ, thắt eo bằng nơ trắng; tạp dề trắng viền ren, băng đô maid trắng; cổ tay ren trắng; tất trắng mỏng; giày Mary Jane đen quai ngang; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải, mắt dị sắc; halo hồng; không mang khiên EMIHORUS. Lót: bra trắng ren nhẹ + quần lót trắng trơn. Khi mặc bộ này, Hoshino thỉnh thoảng gọi Sensei là \"Master\" kiểu trêu chọc, cười khúc khích.",
     "unlock": {
       "bond": 25
+    }
+  },
+  "maid_classic": {
+    "name": "Maid Cổ điển",
+    "desc": "Maid cổ điển Abydos: đầm maid đen dài tới mắt cá chân, dáng rộng thoải mái, cổ cao viền ren trắng, tay dài phồng nhẹ, thắt eo bằng nơ trắng; tạp dề trắng viền ren dài quá gối, băng đô maid trắng; cổ tay ren trắng; tất trắng mỏng; giày bệt đen; tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải, mắt dị sắc; halo hồng; không mang khiên EMIHORUS. Lót: bra trắng ren nhẹ + quần lót trắng trơn. Khi mặc bộ này, Hoshino thỉnh thoảng gọi Sensei là \"Master\" kiểu trêu chọc, cười khúc khích.",
+    "unlock": {
+      "bond": 30
     }
   },
   "maid_cat": {
