@@ -40,7 +40,7 @@ Quy tắc bắt buộc:
 USER_PROMPT = """Scene nền hiện tại (tham khảo, có thể giữ phần không được nhắc tới):
 {base_scene}
 
-Preset scene tham khảo ngoài scene nền (preset mặc định + preset custom của user; có thể dùng bố cục/ánh sáng/không khí từ đây):
+Preset scene tham khảo bổ sung (thường chỉ một preset; nếu cần xem toàn bộ preset mặc định/custom, gọi tool `read_presets`):
 {references}
 
 Ảnh tham khảo (mô tả từ vision; có thể trống):

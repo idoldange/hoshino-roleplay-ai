@@ -376,9 +376,9 @@ async def _auto_name(state):
     while _key(f"Tự chọn {n}") in used: n += 1
     return f"Tự chọn {n}"
 
-def _unique_ai_name(state, name):
+def _unique_ai_name(state, name, ignore_cid=None):
     base = sanitize(name, MAX_NAME) or "AI Outfit"
-    used = {_key(c["name"]) for c in state.get("custom", [])}
+    used = {_key(c["name"]) for c in state.get("custom", []) if c.get("id") != ignore_cid}
     used |= {_key(p["name"]) for p in PRESETS.values()}
     used |= {_key(k) for k in PRESETS}
     if _key(base) not in used:
@@ -406,7 +406,14 @@ async def quick_set(uid, desc):
 
 
 async def reference_catalog(uid, nsfw=False, include_custom=False):
-    """Preset mặc định; custom chỉ đọc khi AI gọi tool read_presets."""
+    """Một preset mặc định khi chưa gọi tool; full catalog khi include_custom=True."""
+    if not include_custom:
+        preset = PRESETS.get(DEFAULT_KEY)
+        if not isinstance(preset, dict):
+            return ""
+        if preset.get("nsfw") and not nsfw:
+            return ""
+        return f"- [preset] {preset['name']} ({DEFAULT_KEY}): {sanitize(preset['desc'], 700)}"
     lines = []
     for key, preset in PRESETS.items():
         if not isinstance(preset, dict):
@@ -416,11 +423,35 @@ async def reference_catalog(uid, nsfw=False, include_custom=False):
         if preset.get("locked"):
             continue
         lines.append(f"- [preset] {preset['name']} ({key}): {sanitize(preset['desc'], 700)}")
-    if include_custom:
-        state = await get_state(uid)
-        for item in state.get("custom", []):
-            lines.append(f"- [custom] {item['name']} (custom:{item['id']}): {sanitize(item['desc'], 700)}")
+    state = await get_state(uid)
+    for item in state.get("custom", []):
+        lines.append(f"- [custom] {item['name']} (custom:{item['id']}): {sanitize(item['desc'], 700)}")
     return "\n".join(lines)[:8000]
+
+
+def _base_reference(base):
+    if not base:
+        return ""
+    kind = "preset" if base.get("source") == "preset" else "custom"
+    ident = base.get("key") if kind == "preset" else base.get("id")
+    return f"- [{kind}] {sanitize(base.get('name'), MAX_NAME)} ({ident}): {sanitize(base.get('desc'), 700)}"
+
+
+async def ai_base_choices(uid, nsfw=False):
+    state = await get_state(uid)
+    locks = await preset_lock_map(uid)
+    choices = []
+    for key, preset in PRESETS.items():
+        if not isinstance(preset, dict):
+            continue
+        if preset.get("nsfw") and not nsfw:
+            continue
+        if (locks.get(key) or {}).get("locked") or preset.get("locked"):
+            continue
+        choices.append({"source": "preset", "key": key, "name": preset["name"], "desc": preset["desc"]})
+    for item in state.get("custom", []):
+        choices.append({"source": "custom", "id": item["id"], "name": item["name"], "desc": item["desc"]})
+    return choices
 
 async def available_outfits(uid, nsfw=False):
     """Enum trang phuc cho tool cua model (preset + preset tu chon), cap nhat realtime."""
@@ -583,33 +614,107 @@ def _ai_status_embed(stage, detail, lines=None):
     )
 
 
-def _ai_embed(uid, draft, idea):
+def _ai_embed(uid, draft, idea, base=None):
+    base_line = ""
+    if base:
+        kind = "custom" if base.get("source") == "custom" else "mặc định"
+        base_line = f"**Preset nền:** `{base['name']}` ({kind})\n\n"
     e = discord.Embed(
         title="🪄 AI Outfit Draft",
         description=(
-            f"**Tên preset:** `{draft['name']}`\n\n"
-            f"**Mô tả:**\n{_short_desc(draft['description'], 3500)}"
+            base_line
+            + f"**Tên preset:** `{draft['name']}`\n\n"
+            + f"**Mô tả:**\n{_short_desc(draft['description'], 3500)}"
         ),
         color=0xC77DFF,
     )
-    e.set_footer(
-        text="Chưa lưu. Kiểm tra rồi bấm Lưu & mặc / Chỉ lưu. AI có web search/fetch (Jina) và đọc preset custom; vẫn nên gửi ảnh nếu muốn cực sát reference."
-    )
+    footer = "Chưa lưu. Kiểm tra rồi bấm Lưu & mặc / Chỉ lưu."
+    if base and base.get("source") == "custom":
+        footer += " Có thể bấm Lưu đè để cập nhật preset nền."
+    e.set_footer(text=footer + " AI có web search/fetch (Jina) và đọc preset khi cần.")
     return e
 
 
+class AIBaseSelect(discord.ui.Select):
+    def __init__(self, panel, choices):
+        self.panel = panel
+        self.choices = choices
+        options = []
+        for idx, item in enumerate(choices[:MAX_SELECT]):
+            prefix = "✏️ " if item["source"] == "custom" else ""
+            options.append(
+                discord.SelectOption(
+                    label=(prefix + item["name"])[:100],
+                    value=str(idx),
+                    description=sanitize(item["desc"], 100),
+                )
+            )
+        super().__init__(placeholder="Chọn preset nền để AI sửa...", options=options)
+
+    async def callback(self, it):
+        if not await _owner_ok(it, self.panel.uid):
+            return
+        base = self.choices[int(self.values[0])]
+        await it.response.send_modal(AIDraftModal(self.panel, base=base))
+
+
+class AIBaseSelectView(discord.ui.View):
+    def __init__(self, panel, choices):
+        super().__init__(timeout=120)
+        self.panel = panel
+        self.add_item(AIBaseSelect(panel, choices))
+        b = discord.ui.Button(label="Huỷ", emoji="✖️", style=discord.ButtonStyle.secondary)
+        b.callback = self._cancel
+        self.add_item(b)
+
+    async def _cancel(self, it):
+        if not await _owner_ok(it, self.panel.uid):
+            return
+        await it.response.edit_message(content="Đã huỷ chọn preset nền.", view=None)
+
+
 class AIDraftView(discord.ui.View):
-    def __init__(self, uid, idea, draft, image_desc="", panel=None):
+    def __init__(self, uid, idea, draft, image_desc="", panel=None, base=None):
         super().__init__(timeout=300)
         self.uid = uid
         self.idea = idea
         self.draft = draft
         self.image_desc = image_desc
         self.panel = panel
+        self.base = base
         self.history = []
+        if base and base.get("source") == "custom":
+            b = discord.ui.Button(label="Lưu đè", emoji="♻️", style=discord.ButtonStyle.danger, row=1)
+            b.callback = self.overwrite_custom
+            self.add_item(b)
 
     def _embed(self):
-        return _ai_embed(self.uid, self.draft, self.idea)
+        return _ai_embed(self.uid, self.draft, self.idea, base=self.base)
+
+    async def _save_copy_name(self):
+        if not (self.base and self.base.get("source") == "custom"):
+            return self.draft["name"]
+        state = await get_state(self.uid)
+        return _unique_ai_name(state, self.draft["name"])
+
+    async def overwrite_custom(self, it):
+        if not await _owner_ok(it, self.uid):
+            return
+        if not (self.base and self.base.get("source") == "custom"):
+            return
+        await it.response.defer()
+        err = await edit_custom(
+            self.uid, self.base.get("id"), self.draft["name"], self.draft["description"]
+        )
+        if err:
+            await it.followup.send(err, ephemeral=True)
+            return
+        await self._refresh_outfit_panel(it)
+        await it.edit_original_response(
+            content=f"Đã ghi đè preset **{self.draft['name']}**.",
+            embed=None,
+            view=None,
+        )
 
     async def _refresh_outfit_panel(self, it):
         if self.panel is not None and getattr(self.panel, "message", None) is not None:
@@ -623,26 +728,28 @@ class AIDraftView(discord.ui.View):
         if not await _owner_ok(it, self.uid):
             return
         await it.response.defer()
-        err, _cid = await add_custom(self.uid, self.draft["name"], self.draft["description"], equip=True)
+        name = await self._save_copy_name()
+        err, _cid = await add_custom(self.uid, name, self.draft["description"], equip=True)
         if err:
             await it.followup.send(err, ephemeral=True)
             return
         if getattr(it, "channel", None) is not None:
             reset_scene_outfit(it.channel.id)
         await self._refresh_outfit_panel(it)
-        await it.edit_original_response(content=f"Đã lưu và mặc **{self.draft['name']}**.", embed=None, view=None)
+        await it.edit_original_response(content=f"Đã lưu và mặc **{name}**.", embed=None, view=None)
 
     @discord.ui.button(label="Chỉ lưu", emoji="💾", style=discord.ButtonStyle.secondary)
     async def save_only(self, it, button):
         if not await _owner_ok(it, self.uid):
             return
         await it.response.defer()
-        err, _cid = await add_custom(self.uid, self.draft["name"], self.draft["description"], equip=False)
+        name = await self._save_copy_name()
+        err, _cid = await add_custom(self.uid, name, self.draft["description"], equip=False)
         if err:
             await it.followup.send(err, ephemeral=True)
             return
         await self._refresh_outfit_panel(it)
-        await it.edit_original_response(content=f"Đã lưu **{self.draft['name']}** (chưa mặc).", embed=None, view=None)
+        await it.edit_original_response(content=f"Đã lưu **{name}** (chưa mặc).", embed=None, view=None)
 
     @discord.ui.button(label="Edit", emoji="✏️", style=discord.ButtonStyle.secondary)
     async def edit(self, it, button):
@@ -671,12 +778,18 @@ class AIDraftView(discord.ui.View):
                 pass
 
         state = await get_state(self.uid)
-        base = resolve_state(state)
+        current = resolve_state(state)
+        if self.base:
+            base_outfit = f"{self.base['name']}: {self.base['desc']}"
+            references = _base_reference(self.base)
+        else:
+            base_outfit = f"{current['label']}: {current['desc']}"
+            references = await reference_catalog(self.uid, nsfw)
         err, draft = await outfit_ai.generate_draft(
             self.idea, bot_name="Hoshino",
-            base_outfit=f"{base['label']}: {base['desc']}",
+            base_outfit=base_outfit,
             image_desc=self.image_desc,
-            references=await reference_catalog(self.uid, nsfw),
+            references=references,
             tool_references=await reference_catalog(self.uid, nsfw, include_custom=True),
             nsfw=nsfw,
             status_cb=status,
@@ -684,7 +797,8 @@ class AIDraftView(discord.ui.View):
         if err:
             await it.followup.send(err, ephemeral=True)
             return
-        draft["name"] = _unique_ai_name(state, draft["name"])
+        ignore_cid = self.base.get("id") if self.base and self.base.get("source") == "custom" else None
+        draft["name"] = _unique_ai_name(state, draft["name"], ignore_cid=ignore_cid)
         self.history = []
         self.draft = draft
         await it.edit_original_response(embed=self._embed(), view=self)
@@ -697,9 +811,10 @@ class AIDraftView(discord.ui.View):
 
 
 class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
-    def __init__(self, panel):
+    def __init__(self, panel, base=None):
         super().__init__()
         self.panel = panel
+        self.base = base
         self.idea = discord.ui.TextInput(
             placeholder="VD: áo hoodie đen, chân váy xám, tất đen, sneaker trắng...",
             required=False,
@@ -762,7 +877,13 @@ class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
             )
             return
         state = await get_state(self.panel.uid)
-        base = resolve_state(state)
+        current = resolve_state(state)
+        if self.base:
+            base_outfit = f"{self.base['name']}: {self.base['desc']}"
+            references = _base_reference(self.base)
+        else:
+            base_outfit = f"{current['label']}: {current['desc']}"
+            references = await reference_catalog(self.panel.uid, nsfw)
 
         async def status(stage, detail):
             try:
@@ -772,9 +893,9 @@ class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
 
         err, draft = await outfit_ai.generate_draft(
             idea, bot_name="Hoshino",
-            base_outfit=f"{base['label']}: {base['desc']}",
+            base_outfit=base_outfit,
             image_desc=image_desc,
-            references=await reference_catalog(self.panel.uid, nsfw),
+            references=references,
             tool_references=await reference_catalog(self.panel.uid, nsfw, include_custom=True),
             nsfw=nsfw,
             status_cb=status,
@@ -782,11 +903,15 @@ class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
         if err:
             await it.edit_original_response(content=err, embed=None, view=None)
             return
-        draft["name"] = _unique_ai_name(state, draft["name"])
+        ignore_cid = self.base.get("id") if self.base and self.base.get("source") == "custom" else None
+        draft["name"] = _unique_ai_name(state, draft["name"], ignore_cid=ignore_cid)
         await it.edit_original_response(
             content=None,
-            embed=_ai_embed(self.panel.uid, draft, idea),
-            view=AIDraftView(self.panel.uid, idea, draft, image_desc=image_desc, panel=self.panel),
+            embed=_ai_embed(self.panel.uid, draft, idea, base=self.base),
+            view=AIDraftView(
+                self.panel.uid, idea, draft,
+                image_desc=image_desc, panel=self.panel, base=self.base,
+            ),
         )
 
 
@@ -873,12 +998,18 @@ class AIDraftEditModal(discord.ui.Modal, title="Chỉnh sửa outfit draft"):
             },
         ]
         state = await get_state(self.view.uid)
-        base = resolve_state(state)
+        current = resolve_state(state)
+        if self.view.base:
+            base_outfit = f"{self.view.base['name']}: {self.view.base['desc']}"
+            references = _base_reference(self.view.base)
+        else:
+            base_outfit = f"{current['label']}: {current['desc']}"
+            references = await reference_catalog(self.view.uid, nsfw)
         err, draft = await outfit_ai.generate_draft(
             self.view.idea, bot_name="Hoshino",
-            base_outfit=f"{base['label']}: {base['desc']}",
+            base_outfit=base_outfit,
             image_desc=self.view.image_desc,
-            references=await reference_catalog(self.view.uid, nsfw),
+            references=references,
             tool_references=await reference_catalog(self.view.uid, nsfw, include_custom=True),
             nsfw=nsfw,
             status_cb=status,
@@ -888,7 +1019,12 @@ class AIDraftEditModal(discord.ui.Modal, title="Chỉnh sửa outfit draft"):
             await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
             await it.followup.send(err, ephemeral=True)
             return
-        draft["name"] = _unique_ai_name(state, draft["name"])
+        ignore_cid = (
+            self.view.base.get("id")
+            if self.view.base and self.view.base.get("source") == "custom"
+            else None
+        )
+        draft["name"] = _unique_ai_name(state, draft["name"], ignore_cid=ignore_cid)
         self.view.history = history
         self.view.draft = draft
         await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
@@ -1070,6 +1206,9 @@ class OutfitView(discord.ui.View):
         b = discord.ui.Button(label="AI tạo", emoji="🪄", style=discord.ButtonStyle.success, row=2)
         b.callback = self._ai
         self.add_item(b)
+        b = discord.ui.Button(label="AI sửa", emoji="🛠️", style=discord.ButtonStyle.secondary, row=2)
+        b.callback = self._ai_edit
+        self.add_item(b)
         if back_view is not None:
             b = discord.ui.Button(label="↩️ Quay lại cấu hình", style=discord.ButtonStyle.secondary, row=2)
             b.callback = self._back_to_config
@@ -1096,6 +1235,18 @@ class OutfitView(discord.ui.View):
         await it.response.send_modal(SaveTempOutfitModal(self, c["desc"], default))
     async def _ai(self, it):
         if await _owner_ok(it, self.uid): await it.response.send_modal(AIDraftModal(self))
+    async def _ai_edit(self, it):
+        if not await _owner_ok(it, self.uid):
+            return
+        choices = await ai_base_choices(self.uid, self.nsfw)
+        if not choices:
+            await it.response.send_message("Không có preset nền nào để AI sửa.", ephemeral=True)
+            return
+        await it.response.send_message(
+            "Chọn preset nền để AI sửa:",
+            view=AIBaseSelectView(self, choices),
+            ephemeral=True,
+        )
     async def _edit(self, it):
         if not await _owner_ok(it, self.uid): return
         s = await get_state(self.uid); c = resolve_state(s)

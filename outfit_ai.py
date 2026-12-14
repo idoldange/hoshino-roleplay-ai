@@ -40,7 +40,7 @@ Quy tắc bắt buộc:
 USER_PROMPT = """Outfit nền hiện tại (tham khảo, có thể giữ phần không được nhắc tới):
 {base_outfit}
 
-Preset tham khảo ngoài outfit nền (preset mặc định + preset custom của user; có thể dùng ý tưởng/màu/chất liệu/phụ kiện từ đây):
+Preset tham khảo bổ sung (thường chỉ một preset; nếu cần xem toàn bộ preset mặc định/custom, gọi tool `read_presets`):
 {references}
 
 Ảnh tham khảo (mô tả từ vision; có thể trống):

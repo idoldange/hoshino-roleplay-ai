@@ -101,9 +101,9 @@ HELP_TEXT = f"""**Lệnh của Hoshino Bot** (prefix: `{config.BOT_PREFIX}`)
 `{config.BOT_PREFIX} speedrun` - Bật/tắt speedrun mode (lần đầu bật: Bond tối thiểu 60, Lust tối thiểu lv8; Bond tăng x2.5, 18+ mở ngay, phù hợp thỏa mãn nhanh. Tắt KHÔNG mất tiến độ đã gain)
 `{config.BOT_PREFIX} gift` - Tặng quà cho Hoshino (dropdown, `gift <món>` hoặc quà tự chọn)
 `{config.BOT_PREFIX} outfit` - Tủ đồ: đổi preset, thêm/sửa/xoá trang phục tự chọn (mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu/chất liệu, lót; không chỉ phụ kiện)
-`{config.BOT_PREFIX} outfit ai <ý tưởng>` - AI tạo draft trang phục từ ý tưởng/ảnh, xem trước rồi xác nhận lưu/mặc; AI có web search/fetch (Jina) và đọc preset custom; vẫn nên gửi ảnh nếu muốn sát reference cụ thể
+`{config.BOT_PREFIX} outfit ai <ý tưởng>` - AI tạo draft trang phục từ ý tưởng/ảnh, xem trước rồi xác nhận lưu/mặc; nút `AI sửa` trên panel cho chọn preset nền và ghi đè preset custom; AI có web search/fetch (Jina) và đọc preset khi cần
 `{config.BOT_PREFIX} scene` - Mở bảng scene của kênh (preset, preset riêng của user, cảnh tạm)
-`{config.BOT_PREFIX} scene ai <ý tưởng>` - AI tạo draft scene từ ý tưởng/ảnh, có web search/fetch (Jina) và đọc preset custom; xem trước rồi lưu/dùng
+`{config.BOT_PREFIX} scene ai <ý tưởng>` - AI tạo draft scene từ ý tưởng/ảnh; nút `AI sửa` trên panel cho chọn preset nền và ghi đè preset custom; AI có web search/fetch (Jina) và đọc preset khi cần
 `{config.BOT_PREFIX} help` - Xem lại danh sách lệnh này
 
 """
