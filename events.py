@@ -103,7 +103,8 @@ async def _run_request(channel, request, state):
     mood_already_applied = False
     scene_outfit_tagged = False
     action_markers = []
-    partial_state: dict = {}
+    partial_state: dict = {"tag_open": False}
+    request["partial_state"] = partial_state
     state["started"] = False
 
     def mark_started():
@@ -242,6 +243,16 @@ def _enqueue_request(channel, request):
 
     current_request = state["request"]
     if current_request is not None and current_request["author"].id == request["author"].id:
+        partial_state = current_request.get("partial_state") or {}
+        if partial_state.get("tag_open"):
+            # Đang stream dở control tag: không huỷ giữa chừng, xếp tin mới
+            # lại để lượt hiện tại đóng tag và hoàn tất trước.
+            logger.info(
+                "Đang xuất tag, xếp tin mới của user=%s channel=%s thay vì huỷ",
+                request["author"].id, channel.id,
+            )
+            state["queue"].append(request)
+            return
         # Tin mới của cùng user: huỷ ngay lượt đang chạy (kể cả đang stream dở)
         # rồi gộp nội dung vào một request mới.
         logger.info(

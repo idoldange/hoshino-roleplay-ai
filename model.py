@@ -91,6 +91,7 @@ class _ControlTagFilter:
     def __init__(self):
         self._pending = ""
         self.completed_tags = []
+        self.tag_open = False
 
     def feed(self, text: str) -> str:
         self._pending += text or ""
@@ -106,6 +107,7 @@ class _ControlTagFilter:
                     if any(prefix.startswith(suffix) for prefix in _CONTROL_TAG_PREFIXES):
                         safe_end = index
                         break
+                self.tag_open = safe_end < len(self._pending)
                 visible.append(self._pending[cursor:safe_end])
                 self._pending = self._pending[safe_end:]
                 return "".join(visible)
@@ -117,17 +119,21 @@ class _ControlTagFilter:
                 visible.append("\n")
             closing = _CONTROL_TAG_RE.match(self._pending, opening.start())
             if not closing:
+                self.tag_open = True
                 self._pending = self._pending[opening.start():]
                 return "".join(visible)
             self.completed_tags.append(self._pending[opening.start():closing.end()])
+            self.tag_open = False
             cursor = closing.end()
 
         self._pending = ""
+        self.tag_open = False
         return "".join(visible)
 
     def finish(self) -> str:
         text = self._pending
         self._pending = ""
+        self.tag_open = False
         text = _CONTROL_TAG_RE.sub("", text)
         if _UNCLOSED_MOOD_RE.search(text):
             logger.warning("[tags] bỏ <mood> chưa đóng ở cuối stream")
@@ -599,6 +605,8 @@ async def call_model(
                             filtered = control_filter.feed(visible)
                             if filtered:
                                 line_buf += filtered
+                            if partial_state is not None:
+                                partial_state["tag_open"] = control_filter.tag_open
                             for raw_tag in control_filter.drain_completed_tags():
                                 if any(key in raw_tag.lower() for key in ("outfit_scene", "scene_outfit", "outfit_reset")):
                                     _tag_clean, _tagged_now = await outfits.apply_scene_outfit_tags(
@@ -641,6 +649,7 @@ async def call_model(
                     partial_state["reply"] = "\n".join(send_state.get("sent_lines") or [])
                     partial_state["messages"] = messages
                     partial_state["raw_content"] = content_buf
+                    partial_state["tag_open"] = False
                 if stream_client is not None:
                     await stream_client.close()
 
