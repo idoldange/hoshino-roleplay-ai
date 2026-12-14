@@ -78,6 +78,27 @@ async def _run_tool(name, args, references=""):
     return f"[Tool không hỗ trợ: {name}]"
 
 
+def reference_names(references, limit=12):
+    """Lấy tên preset/custom từ catalog text để hiện trong status."""
+    names = []
+    for line in str(references or "").splitlines():
+        line = line.strip()
+        if not line.startswith("- ["):
+            continue
+        rest = line.split("]", 1)[1].strip() if "]" in line else ""
+        name, sep, tail = rest.rpartition(" (")
+        if not sep or "):" not in tail:
+            name = rest.split(":", 1)[0].strip()
+        name = name.strip()
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        return "không có preset"
+    shown = names[:limit]
+    suffix = f", ... (+{len(names) - limit})" if len(names) > limit else ""
+    return ", ".join(shown) + suffix
+
+
 def _assistant_tool_message(message):
     calls = []
     for tc in getattr(message, "tool_calls", None) or []:
@@ -133,7 +154,7 @@ async def _stream_completion(
         messages=messages,
         temperature=temperature,
         max_tokens=max_tokens,
-        timeout=60,
+        timeout=180,
         reasoning_effort="minimal",
         stream=True,
     )
@@ -180,7 +201,7 @@ async def _nonstream_completion(
         messages=messages,
         temperature=temperature,
         max_tokens=max_tokens,
-        timeout=60,
+        timeout=180,
         reasoning_effort="minimal",
     )
     if tools:
@@ -238,11 +259,12 @@ async def complete_with_web(
     messages,
     *,
     status_cb=None,
-    max_tokens=1800,
+    max_tokens=8192,
     temperature=0.8,
     model=None,
     max_tool_rounds=3,
     references="",
+    tools_allowed=True,
     think_detail="Đang suy nghĩ...",
     generate_detail="Đang viết draft...",
 ):
@@ -253,8 +275,8 @@ async def complete_with_web(
     stream/tools thì fallback non-stream để không chặn tính năng tạo draft.
     """
     model = model or config.MODEL_NAME
-    tools = list(WEB_TOOLS)
-    if references:
+    tools = list(WEB_TOOLS) if tools_allowed else []
+    if references and tools_allowed:
         tools.append(READ_PRESETS_TOOL)
 
     for round_idx in range(max_tool_rounds):

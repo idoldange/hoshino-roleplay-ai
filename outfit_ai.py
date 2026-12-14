@@ -8,7 +8,7 @@ import unicodedata
 
 from client import client_ai
 import config
-from draft_ai_common import complete_with_web
+from draft_ai_common import complete_with_web, reference_names
 from logger import logger
 
 
@@ -88,6 +88,8 @@ def _parse_json(raw):
     text = str(raw or "").strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
     text = re.sub(r"\s*```$", "", text)
+    if not text:
+        raise ValueError("AI trả về nội dung rỗng")
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("Không thấy JSON object")
@@ -209,7 +211,7 @@ async def generate_draft(idea, bot_name="Hoshino", base_outfit="", image_desc=""
             except Exception:
                 logger.exception("AI outfit status callback failed")
 
-    await emit("preset", "Đang đọc preset tham khảo (mặc định + custom)...")
+    await emit("preset", f"Đang đọc preset tham khảo: {reference_names(references)}")
     last_error = ""
     for attempt in range(2):
         try:
@@ -217,12 +219,27 @@ async def generate_draft(idea, bot_name="Hoshino", base_outfit="", image_desc=""
                 messages,
                 status_cb=status_cb,
                 temperature=0.85,
-                max_tokens=1800,
+                max_tokens=8192,
                 references=references,
+                tools_allowed=(attempt == 0),
                 think_detail=f"Đang suy nghĩ (lần {attempt + 1})...",
                 generate_detail="Đang viết draft...",
             )
-            data = _parse_json(raw)
+            try:
+                data = _parse_json(raw)
+            except Exception as e:
+                last_error = f"AI trả về không có JSON object ({e})"
+                logger.warning(
+                    "AI outfit draft không parse được JSON (attempt %s): len=%s raw=%r",
+                    attempt + 1, len(raw), raw[:1200],
+                )
+                await emit("validate", "AI trả về thiếu JSON, đang yêu cầu lại chỉ JSON...")
+                messages.append({"role": "assistant", "content": raw[:4000] or "(phản hồi rỗng)"})
+                messages.append({
+                    "role": "user",
+                    "content": "Phản hồi trước không có JSON object hợp lệ. Hãy trả lại đúng MỘT JSON object theo schema, không thêm chữ, không markdown, không gọi tool.",
+                })
+                continue
             err, draft = validate_draft(data)
             if not err:
                 logger.info("AI outfit draft OK: name=%r len=%s attempt=%s", draft["name"], len(draft["description"]), attempt + 1)

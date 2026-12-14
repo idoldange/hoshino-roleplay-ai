@@ -644,7 +644,6 @@ class SceneAIDraftModal(discord.ui.Modal, title="AI tạo preset scene"):
                 view=None,
             )
             return
-        await it.edit_original_response(embed=status_embed("preset", "Đang đọc preset tham khảo..."))
         state = await get_state(self.panel.channel_id, self.panel.uid)
         base = resolve_state(state)
 

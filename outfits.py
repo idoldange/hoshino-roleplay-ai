@@ -751,7 +751,6 @@ class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
                 view=None,
             )
             return
-        await it.edit_original_response(embed=status_embed("preset", "Đang đọc preset tham khảo..."))
         state = await get_state(self.panel.uid)
         base = resolve_state(state)
 
