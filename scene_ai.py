@@ -184,13 +184,14 @@ async def generate_draft(idea, bot_name="Hina", base_scene="", image_desc="", re
     last_error = ""
     for attempt in range(2):
         try:
-            await emit("generate", f"Đang viết draft (lần {attempt + 1})...")
             raw = await complete_with_web(
                 messages,
                 status_cb=status_cb,
                 temperature=0.8,
                 max_tokens=1800,
                 references=references,
+                think_detail=f"Đang suy nghĩ (lần {attempt + 1})...",
+                generate_detail="Đang viết scene...",
             )
             data = _parse_json(raw)
             err, draft = validate_draft(data)

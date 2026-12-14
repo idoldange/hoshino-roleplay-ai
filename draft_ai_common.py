@@ -99,6 +99,141 @@ def _assistant_tool_message(message):
     }
 
 
+def _tool_calls_from_chunks(chunks):
+    calls = []
+    for idx, entry in sorted((chunks or {}).items()):
+        name = entry.get("name") or ""
+        if not name:
+            continue
+        calls.append(
+            {
+                "id": entry.get("id") or f"call_{idx}",
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "arguments": entry.get("arguments") or "{}",
+                },
+            }
+        )
+    return calls
+
+
+async def _stream_completion(
+    messages,
+    *,
+    status_cb,
+    max_tokens,
+    temperature,
+    model,
+    tools,
+    generate_detail,
+):
+    kwargs = dict(
+        model=model,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        timeout=60,
+        reasoning_effort="minimal",
+        stream=True,
+    )
+    if tools:
+        kwargs.update(tools=tools, tool_choice="auto")
+    stream = await client_ai.chat.completions.create(**kwargs)
+    content_buf = ""
+    tool_chunks = {}
+    content_started = False
+    async for chunk in stream:
+        if not chunk.choices:
+            continue
+        delta = chunk.choices[0].delta
+        for tc_delta in getattr(delta, "tool_calls", None) or []:
+            idx = getattr(tc_delta, "index", 0) or 0
+            entry = tool_chunks.setdefault(idx, {"id": None, "name": None, "arguments": ""})
+            if getattr(tc_delta, "id", None):
+                entry["id"] = tc_delta.id
+            fn = getattr(tc_delta, "function", None)
+            if fn is not None:
+                if getattr(fn, "name", None):
+                    entry["name"] = fn.name
+                if getattr(fn, "arguments", None):
+                    entry["arguments"] += fn.arguments
+        text = getattr(delta, "content", None) or ""
+        if text:
+            if not content_started:
+                content_started = True
+                await _status(status_cb, "generate", generate_detail)
+            content_buf += text
+    return content_buf.strip(), _tool_calls_from_chunks(tool_chunks)
+
+
+async def _nonstream_completion(
+    messages,
+    *,
+    max_tokens,
+    temperature,
+    model,
+    tools,
+):
+    kwargs = dict(
+        model=model,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        timeout=60,
+        reasoning_effort="minimal",
+    )
+    if tools:
+        kwargs.update(tools=tools, tool_choice="auto")
+    resp = await client_ai.chat.completions.create(**kwargs)
+    message = resp.choices[0].message
+    calls = _assistant_tool_message(message)["tool_calls"]
+    return (getattr(message, "content", None) or "").strip(), calls
+
+
+async def _request_completion(
+    messages,
+    *,
+    status_cb,
+    max_tokens,
+    temperature,
+    model,
+    tools,
+    think_detail,
+    generate_detail,
+):
+    await _status(status_cb, "think", think_detail)
+    try:
+        return await _stream_completion(
+            messages,
+            status_cb=status_cb,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            model=model,
+            tools=tools,
+            generate_detail=generate_detail,
+        )
+    except Exception:
+        logger.exception("AI draft stream lỗi, thử lại không stream")
+        try:
+            return await _nonstream_completion(
+                messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                model=model,
+                tools=tools,
+            )
+        except Exception:
+            logger.exception("AI draft không stream + tools lỗi, thử không tools")
+            return await _nonstream_completion(
+                messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                model=model,
+                tools=None,
+            )
+
+
 async def complete_with_web(
     messages,
     *,
@@ -108,50 +243,46 @@ async def complete_with_web(
     model=None,
     max_tool_rounds=3,
     references="",
+    think_detail="Đang suy nghĩ...",
+    generate_detail="Đang viết draft...",
 ):
-    """Gọi model, cho phép search/fetch, trả về content cuối cùng.
+    """Gọi model dạng stream, cho phép search/fetch, trả về content cuối cùng.
 
-    Nếu endpoint không hỗ trợ tools, fallback về completion thường để không chặn
-    tính năng tạo draft.
+    Trạng thái "thinking" được báo trước khi mở API call; khi token nội dung đầu
+    tiên về tới mới chuyển sang "đang viết draft". Nếu endpoint không hỗ trợ
+    stream/tools thì fallback non-stream để không chặn tính năng tạo draft.
     """
     model = model or config.MODEL_NAME
     tools = list(WEB_TOOLS)
     if references:
         tools.append(READ_PRESETS_TOOL)
-    for _round in range(max_tool_rounds):
-        try:
-            resp = await client_ai.chat.completions.create(
-                model=model,
-                messages=messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                timeout=60,
-                reasoning_effort="minimal",
-                tools=tools,
-                tool_choice="auto",
-            )
-        except Exception:
-            logger.exception("AI draft tool-calling lỗi, fallback không tools")
-            resp = await client_ai.chat.completions.create(
-                model=model,
-                messages=messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                timeout=60,
-                reasoning_effort="minimal",
-            )
 
-        message = resp.choices[0].message
-        tool_calls = getattr(message, "tool_calls", None) or []
+    for round_idx in range(max_tool_rounds):
+        content, tool_calls = await _request_completion(
+            messages,
+            status_cb=status_cb,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            model=model,
+            tools=tools,
+            think_detail=think_detail if round_idx == 0 else "Đang suy nghĩ tiếp...",
+            generate_detail=generate_detail,
+        )
         if not tool_calls:
-            return (getattr(message, "content", None) or "").strip()
+            return content
 
-        messages.append(_assistant_tool_message(message))
+        messages.append(
+            {
+                "role": "assistant",
+                "content": content,
+                "tool_calls": tool_calls,
+            }
+        )
         for tc in tool_calls:
-            fn = getattr(tc, "function", None)
-            name = getattr(fn, "name", "")
+            fn = tc.get("function") or {}
+            name = fn.get("name") or ""
             try:
-                args = json.loads(getattr(fn, "arguments", "{}") or "{}")
+                args = json.loads(fn.get("arguments") or "{}")
             except Exception:
                 args = {}
             if name == "web_search":
@@ -164,19 +295,20 @@ async def complete_with_web(
             messages.append(
                 {
                     "role": "tool",
-                    "tool_call_id": getattr(tc, "id", ""),
+                    "tool_call_id": tc.get("id") or "",
                     "content": str(result)[:6000],
                 }
             )
 
     # Hết vòng tool mà model vẫn chưa chốt: gọi lần cuối không tools.
-    await _status(status_cb, "generate", "Đang chốt draft...")
-    resp = await client_ai.chat.completions.create(
-        model=model,
-        messages=messages,
-        temperature=temperature,
+    content, _calls = await _request_completion(
+        messages,
+        status_cb=status_cb,
         max_tokens=max_tokens,
-        timeout=60,
-        reasoning_effort="minimal",
+        temperature=temperature,
+        model=model,
+        tools=None,
+        think_detail="Đang chốt draft...",
+        generate_detail=generate_detail,
     )
-    return (resp.choices[0].message.content or "").strip()
+    return content
