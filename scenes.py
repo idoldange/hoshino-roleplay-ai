@@ -688,11 +688,6 @@ class SceneAIDraftModal(discord.ui.Modal, title="AI tạo preset scene"):
         )
 
 
-def _edit_rename_requested(text):
-    low = str(text or "").lower()
-    return any(k in low for k in ("đổi tên", "thay tên", "tên mới", "rename"))
-
-
 class SceneAIDraftEditModal(discord.ui.Modal, title="Chỉnh sửa scene draft"):
     def __init__(self, view):
         super().__init__()
@@ -793,10 +788,7 @@ class SceneAIDraftEditModal(discord.ui.Modal, title="Chỉnh sửa scene draft")
             await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
             await it.followup.send(err, ephemeral=True)
             return
-        if _edit_rename_requested(edit_idea):
-            draft["name"] = _unique_scene_name(state["custom"], draft["name"])
-        else:
-            draft["name"] = old_draft.get("name") or draft["name"]
+        draft["name"] = _unique_scene_name(state["custom"], draft["name"])
         self.view.history = history
         self.view.draft = draft
         await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)

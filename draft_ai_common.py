@@ -264,6 +264,7 @@ async def complete_with_web(
     model=None,
     max_tool_rounds=3,
     references="",
+    tool_references="",
     tools_allowed=True,
     think_detail="Đang suy nghĩ...",
     generate_detail="Đang viết draft...",
@@ -275,6 +276,7 @@ async def complete_with_web(
     stream/tools thì fallback non-stream để không chặn tính năng tạo draft.
     """
     model = model or config.MODEL_NAME
+    tool_references = tool_references or references
     tools = list(WEB_TOOLS) if tools_allowed else []
     if references and tools_allowed:
         tools.append(READ_PRESETS_TOOL)
@@ -312,8 +314,8 @@ async def complete_with_web(
             elif name == "web_fetch":
                 await _status(status_cb, "fetch", f"Đang fetch (Jina): {args.get('url', '')}")
             elif name == "read_presets":
-                await _status(status_cb, "preset", "Đang đọc lại preset custom + mặc định...")
-            result = await _run_tool(name, args, references)
+                await _status(status_cb, "preset", f"Đang đọc preset đầy đủ: {reference_names(tool_references)}")
+            result = await _run_tool(name, args, tool_references)
             messages.append(
                 {
                     "role": "tool",

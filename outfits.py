@@ -790,11 +790,6 @@ class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
         )
 
 
-def _edit_rename_requested(text):
-    low = str(text or "").lower()
-    return any(k in low for k in ("đổi tên", "thay tên", "tên mới", "rename"))
-
-
 class AIDraftEditModal(discord.ui.Modal, title="Chỉnh sửa outfit draft"):
     def __init__(self, view):
         super().__init__()
@@ -893,10 +888,7 @@ class AIDraftEditModal(discord.ui.Modal, title="Chỉnh sửa outfit draft"):
             await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
             await it.followup.send(err, ephemeral=True)
             return
-        if _edit_rename_requested(edit_idea):
-            draft["name"] = _unique_ai_name(state, draft["name"])
-        else:
-            draft["name"] = old_draft.get("name") or draft["name"]
+        draft["name"] = _unique_ai_name(state, draft["name"])
         self.view.history = history
         self.view.draft = draft
         await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
