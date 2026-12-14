@@ -664,8 +664,16 @@ async def build_messages_from_channel(
             "(chỉ các món đang MẶC trên người; nếu một phần không mặc gì thì ghi rõ 'không mặc ...' thay vì bỏ trống; không liệt kê đồ đã cởi/đang cầm, không tả tóc/cơ thể; nếu khỏa thân hoàn toàn thì ghi rõ 'đang khỏa thân hoàn toàn'), "
             "KHÔNG copy nguyên bộ cũ, KHÔNG chỉ ghi món vừa bỏ</outfit_scene>. "
             "Nếu đang mặc giáp/mecha/cosplay toàn thân và đã thoát ra/tháo giáp/bước khỏi buồng lái, BẮT BUỘC dùng <outfit_reset/> hoặc gọi set_outfit outfit='abydos'. "
-            "Nếu chỉ tease/ý định/sẽ thay ở lượt sau thì KHÔNG tag. Nếu đã mặc lại đồ mặc định thì dùng <outfit_reset/>."
+            "Nếu chỉ tease/ý định/sẽ thay ở lượt sau thì KHÔNG tag. Nếu đã mặc lại đồ mặc định thì dùng <outfit_reset/>. "
+            "Nếu Sensei yêu cầu thay đồ rõ ràng trong lượt này, hãy thực hiện ngay và cập nhật state; không chỉ nói sẽ thay."
         )
+    text_part += (
+        "\n\n[Scene - nhắc cuối lượt] Nếu lượt này địa điểm/không gian/thời điểm thay đổi thật "
+        "(ra công viên, về phòng ngủ, vào lớp, sang quán, ra biển...), BẮT BUỘC gọi tool scene_set ngay trong lượt này: "
+        "mode='preset' nếu khớp preset có sẵn, mode='temp' nếu cảnh mới không khớp preset; "
+        "với mode='temp', 'description' phải là TOÀN BỘ scene mới (địa điểm, thời gian, không khí, ánh sáng, người/NPC, đồ vật, trạng thái). "
+        "Không chỉ tả suông. Nếu vẫn ở scene hiện tại hoặc chỉ tease/ý định thì KHÔNG gọi."
+    )
     media_parts = []
     skipped = []
     if image_parts:
