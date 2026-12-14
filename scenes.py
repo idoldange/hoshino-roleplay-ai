@@ -78,7 +78,13 @@ def resolve_state(state):
     if cur.get("type") == "temp":
         desc = sanitize(cur.get("desc"))
         if desc:
-            return {"label": "Cảnh tạm", "desc": desc, "source": "temp", "key": None, "id": None}
+            return {
+                "label": sanitize(cur.get("name"), MAX_NAME) or "Temp",
+                "desc": desc,
+                "source": "temp",
+                "key": None,
+                "id": None,
+            }
     if cur.get("type") == "custom":
         cid = str(cur.get("id") or "")
         for item in (state or {}).get("custom", []):
@@ -271,6 +277,8 @@ def _panel_embed(state):
         body = "*Kênh này chưa đặt scene. Chọn preset bên dưới hoặc dùng nút **Temp** để bắt đầu.*"
     else:
         body = f"**{current['label']}**\n{current['desc']}"
+        if current["source"] == "temp":
+            body += "\n*Cảnh tạm chưa lưu. Bấm **Lưu preset** để đặt tên.*"
     description = (
         f"**Scene hiện tại**\n{body}\n\n"
         "Chọn preset bên dưới để đổi scene. **Thêm/Sửa** tạo preset riêng cho kênh; "
@@ -393,6 +401,18 @@ class TempSceneModal(discord.ui.Modal, title="Đặt scene tạm"):
         await _refresh_panel(it, self.panel.message, self.panel.channel_id)
 
 
+class SaveTempSceneModal(discord.ui.Modal, title="Lưu cảnh tạm thành preset"):
+    name = discord.ui.TextInput(label="Tên preset", placeholder="Nhập tên cho cảnh tạm", max_length=MAX_NAME)
+    def __init__(self, view, desc, default_name=""):
+        super().__init__(); self.panel = view; self.desc = desc
+        if default_name: self.name.default = default_name
+    async def on_submit(self, it):
+        await it.response.defer()
+        err, _cid = await add_custom(self.panel.channel_id, str(self.name), self.desc)
+        if err: await it.followup.send(err, ephemeral=True); return
+        await it.followup.send(f"Đã lưu thành preset **{str(self.name).strip()}**.", ephemeral=True)
+        await _refresh_panel(it, self.panel.message, self.panel.channel_id)
+
 class ConfirmDeleteView(discord.ui.View):
     def __init__(self, panel, cid):
         super().__init__(timeout=60)
@@ -421,6 +441,10 @@ class SceneView(discord.ui.View):
         self.message = None
         self.back_view = back_view
         self.add_item(SceneSelect(channel_id, state))
+        if resolve_state(state).get("source") == "temp":
+            save = discord.ui.Button(label="Lưu preset", emoji="💾", style=discord.ButtonStyle.success, row=2)
+            save.callback = self._save_temp
+            self.add_item(save)
         for label, emoji, style, callback in (
             ("Thêm", "➕", discord.ButtonStyle.success, self._add),
             ("Sửa", "✏️", discord.ButtonStyle.primary, self._edit),
@@ -469,6 +493,15 @@ class SceneView(discord.ui.View):
         current = resolve_state(state)
         default = current["desc"] if current["source"] == "temp" else ""
         await it.response.send_modal(TempSceneModal(self, default))
+
+    async def _save_temp(self, it):
+        state = await get_state(self.channel_id)
+        current = resolve_state(state)
+        if current.get("source") != "temp":
+            await it.response.send_message("Hiện không phải cảnh tạm để lưu.", ephemeral=True)
+            return
+        default = "" if current.get("label") == "Temp" else current.get("label", "")
+        await it.response.send_modal(SaveTempSceneModal(self, current["desc"], default))
 
     async def _delete(self, it):
         state = await get_state(self.channel_id)

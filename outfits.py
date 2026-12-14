@@ -269,7 +269,14 @@ def resolve_state(state):
     cur = state.get("current") or {}
     if cur.get("type") == "inline":
         d = sanitize(cur.get("desc"))
-        if d: return {"label":"Tự chọn","desc":d,"source":"inline","key":None,"id":None}
+        if d:
+            return {
+                "label": sanitize(cur.get("name"), MAX_NAME) or "Temp",
+                "desc": d,
+                "source": "inline",
+                "key": None,
+                "id": None,
+            }
     if cur.get("type") == "custom":
         cid = str(cur.get("id") or "")
         for c in state.get("custom", []):
@@ -684,6 +691,8 @@ def _panel_embed(state, lust=0, locks=None):
         lock = locks.get(c.get("key")) or {}
         if lock.get("locked"):
             current_desc = "🔒 " + (lock.get("reason") or "Preset này đang khóa.")
+    if c.get("source") == "inline":
+        current_desc += "\n*Đồ tạm chưa lưu. Bấm **Lưu preset** để đặt tên.*"
     e = discord.Embed(title="🎀 Tủ đồ của Hoshino", description=f"**Đang mặc:** {c['label']}\n{current_desc}\n\nChọn preset bên dưới, hoặc thêm/sửa preset tự chọn. Khi nhập thủ công, mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu sắc/chất liệu và lớp lót nếu có; càng chi tiết càng tốt, không chỉ món mới. Một số preset cần Bond/Lust để mở khóa; preset đang khóa chỉ hiện tên và điều kiện.", color=0xE88BB5)
     e.set_footer(text=f"Preset tự chọn: {len(state.get('custom', []))}/{MAX_CUSTOM}")
     return e
@@ -742,6 +751,19 @@ class EditOutfitModal(discord.ui.Modal, title="Sửa preset trang phục"):
         if err: await it.followup.send(err, ephemeral=True); return
         await _refresh_panel(it, self.panel.message, self.panel.uid, self.panel.back_view)
 
+class SaveTempOutfitModal(discord.ui.Modal, title="Lưu đồ tạm thành preset"):
+    name = discord.ui.TextInput(label="Tên preset", placeholder="Nhập tên cho bộ đồ tạm", max_length=MAX_NAME)
+    def __init__(self, view, desc, default_name=""):
+        super().__init__(); self.panel = view; self.desc = desc
+        if default_name: self.name.default = default_name
+    async def on_submit(self, it):
+        if it.user.id != self.panel.uid: await it.response.send_message("Không phải tủ đồ của bạn nha.", ephemeral=True); return
+        await it.response.defer()
+        err, _ = await add_custom(self.panel.uid, str(self.name), self.desc)
+        if err: await it.followup.send(err, ephemeral=True); return
+        await it.followup.send(f"Đã lưu thành preset **{str(self.name).strip()}**.", ephemeral=True)
+        await _refresh_panel(it, self.panel.message, self.panel.uid, self.panel.back_view, self.panel.nsfw)
+
 class ConfirmDeleteView(discord.ui.View):
     def __init__(self, panel, cid): super().__init__(timeout=60); self.panel, self.cid = panel, cid
     @discord.ui.button(label="Xoá luôn", style=discord.ButtonStyle.danger)
@@ -765,6 +787,10 @@ class OutfitView(discord.ui.View):
         self.locks = locks or {}
         self.nsfw = nsfw
         self.add_item(OutfitSelect(uid, state, locks=self.locks, nsfw=nsfw))
+        if resolve_state(state).get("source") == "inline":
+            b = discord.ui.Button(label="Lưu preset", emoji="💾", style=discord.ButtonStyle.success, row=2)
+            b.callback = self._save_temp
+            self.add_item(b)
         for label, emoji, style, cb in (("Thêm","➕",discord.ButtonStyle.success,self._add),("Sửa","✏️",discord.ButtonStyle.primary,self._edit),("Xoá","🗑️",discord.ButtonStyle.danger,self._delete),("Reset","↩️",discord.ButtonStyle.secondary,self._reset),("Đóng","✖️",discord.ButtonStyle.secondary,self._close)):
             b = discord.ui.Button(label=label, emoji=emoji, style=style); b.callback = cb; self.add_item(b)
         b = discord.ui.Button(label="AI tạo", emoji="🪄", style=discord.ButtonStyle.success, row=2)
@@ -786,6 +812,13 @@ class OutfitView(discord.ui.View):
         await it.response.edit_message(content=None, embed=self.back_view.render_embed(), view=self.back_view)
     async def _add(self, it):
         if await _owner_ok(it, self.uid): await it.response.send_modal(AddOutfitModal(self))
+    async def _save_temp(self, it):
+        if not await _owner_ok(it, self.uid): return
+        c = resolve_state(await get_state(self.uid))
+        if c.get("source") != "inline":
+            await it.response.send_message("Hiện không phải đồ tạm để lưu.", ephemeral=True); return
+        default = "" if c.get("label") == "Temp" else c.get("label", "")
+        await it.response.send_modal(SaveTempOutfitModal(self, c["desc"], default))
     async def _ai(self, it):
         if await _owner_ok(it, self.uid): await it.response.send_modal(AIDraftModal(self))
     async def _edit(self, it):
