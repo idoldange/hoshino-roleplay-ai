@@ -405,8 +405,8 @@ async def quick_set(uid, desc):
     return err or f"Đã lưu và mặc **{name}**."
 
 
-async def reference_catalog(uid, nsfw=False):
-    """Preset mặc định + custom của user, để AI draft đọc làm reference."""
+async def reference_catalog(uid, nsfw=False, include_custom=False):
+    """Preset mặc định; custom chỉ đọc khi AI gọi tool read_presets."""
     lines = []
     for key, preset in PRESETS.items():
         if not isinstance(preset, dict):
@@ -416,9 +416,10 @@ async def reference_catalog(uid, nsfw=False):
         if preset.get("locked"):
             continue
         lines.append(f"- [preset] {preset['name']} ({key}): {sanitize(preset['desc'], 700)}")
-    state = await get_state(uid)
-    for item in state.get("custom", []):
-        lines.append(f"- [custom] {item['name']} (custom:{item['id']}): {sanitize(item['desc'], 700)}")
+    if include_custom:
+        state = await get_state(uid)
+        for item in state.get("custom", []):
+            lines.append(f"- [custom] {item['name']} (custom:{item['id']}): {sanitize(item['desc'], 700)}")
     return "\n".join(lines)[:8000]
 
 async def available_outfits(uid, nsfw=False):
@@ -605,6 +606,7 @@ class AIDraftView(discord.ui.View):
         self.draft = draft
         self.image_desc = image_desc
         self.panel = panel
+        self.history = []
 
     def _embed(self):
         return _ai_embed(self.uid, self.draft, self.idea)
@@ -642,6 +644,12 @@ class AIDraftView(discord.ui.View):
         await self._refresh_outfit_panel(it)
         await it.edit_original_response(content=f"Đã lưu **{self.draft['name']}** (chưa mặc).", embed=None, view=None)
 
+    @discord.ui.button(label="Edit", emoji="✏️", style=discord.ButtonStyle.secondary)
+    async def edit(self, it, button):
+        if not await _owner_ok(it, self.uid):
+            return
+        await it.response.send_modal(AIDraftEditModal(self))
+
     @discord.ui.button(label="Tạo lại", emoji="🔁", style=discord.ButtonStyle.primary)
     async def regenerate(self, it, button):
         if not await _owner_ok(it, self.uid):
@@ -669,6 +677,7 @@ class AIDraftView(discord.ui.View):
             base_outfit=f"{base['label']}: {base['desc']}",
             image_desc=self.image_desc,
             references=await reference_catalog(self.uid, nsfw),
+            tool_references=await reference_catalog(self.uid, nsfw, include_custom=True),
             nsfw=nsfw,
             status_cb=status,
         )
@@ -676,6 +685,7 @@ class AIDraftView(discord.ui.View):
             await it.followup.send(err, ephemeral=True)
             return
         draft["name"] = _unique_ai_name(state, draft["name"])
+        self.history = []
         self.draft = draft
         await it.edit_original_response(embed=self._embed(), view=self)
 
@@ -765,6 +775,7 @@ class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
             base_outfit=f"{base['label']}: {base['desc']}",
             image_desc=image_desc,
             references=await reference_catalog(self.panel.uid, nsfw),
+            tool_references=await reference_catalog(self.panel.uid, nsfw, include_custom=True),
             nsfw=nsfw,
             status_cb=status,
         )
@@ -777,6 +788,118 @@ class AIDraftModal(discord.ui.Modal, title="AI tạo preset trang phục"):
             embed=_ai_embed(self.panel.uid, draft, idea),
             view=AIDraftView(self.panel.uid, idea, draft, image_desc=image_desc, panel=self.panel),
         )
+
+
+def _edit_rename_requested(text):
+    low = str(text or "").lower()
+    return any(k in low for k in ("đổi tên", "thay tên", "tên mới", "rename"))
+
+
+class AIDraftEditModal(discord.ui.Modal, title="Chỉnh sửa outfit draft"):
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.idea = discord.ui.TextInput(
+            placeholder="VD: đổi giày thành sneaker trắng, thêm áo khoác đen...",
+            required=False,
+            style=discord.TextStyle.paragraph,
+            max_length=1500,
+        )
+        self.file_input = discord.ui.FileUpload(required=False, max_values=1)
+        self.add_item(
+            discord.ui.Label(
+                text="Yêu cầu chỉnh sửa",
+                description="Có thể để trống nếu chỉ upload ảnh mới.",
+                component=self.idea,
+            )
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Ảnh tham khảo mới",
+                description="Hỗ trợ png/jpg/webp/gif, tối đa 1 ảnh.",
+                component=self.file_input,
+            )
+        )
+
+    async def on_submit(self, it):
+        if it.user.id != self.view.uid:
+            await it.response.send_message("Không phải tủ đồ của bạn nha.", ephemeral=True)
+            return
+        await it.response.defer()
+        status_lines = []
+
+        def status_embed(stage, detail):
+            line = _ai_status_text(stage, detail)
+            if not status_lines or status_lines[-1] != line:
+                status_lines.append(line)
+            return _ai_status_embed(stage, detail, status_lines)
+
+        async def status(stage, detail):
+            try:
+                await it.edit_original_response(embed=status_embed(stage, detail))
+            except Exception:
+                pass
+
+        await it.edit_original_response(embed=status_embed("think", "Đã nhận yêu cầu chỉnh sửa..."))
+        edit_idea = " ".join(str(self.idea.value or "").split())
+        image_bytes, image_mime, image_err = await _read_first_image(
+            getattr(self.file_input, "values", []) or []
+        )
+        if image_err:
+            await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
+            await it.followup.send(image_err, ephemeral=True)
+            return
+        nsfw = _channel_nsfw(it.channel)
+        edit_image_desc = ""
+        if image_bytes:
+            await it.edit_original_response(embed=status_embed("think", "Đang phân tích ảnh tham khảo mới..."))
+            err, edit_image_desc = await outfit_ai.describe_image(image_bytes, image_mime, nsfw=nsfw)
+            if err:
+                await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
+                await it.followup.send(err, ephemeral=True)
+                return
+        if not edit_idea and not edit_image_desc:
+            await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
+            await it.followup.send("Nhập yêu cầu chỉnh sửa hoặc upload ảnh mới nha.", ephemeral=True)
+            return
+        request = edit_idea or "Chỉnh sửa draft theo ảnh tham khảo mới."
+        if edit_image_desc:
+            request += "\n\nẢnh tham khảo mới: " + edit_image_desc
+        old_draft = self.view.draft
+        history = list(self.view.history) + [
+            {"role": "assistant", "content": json.dumps(old_draft, ensure_ascii=False)},
+            {
+                "role": "user",
+                "content": (
+                    "Chỉnh sửa draft hiện tại theo yêu cầu sau. Giữ nguyên tên preset trừ khi "
+                    "yêu cầu đổi tên rõ ràng. Trả lại đúng một JSON object theo schema đã hướng dẫn.\n\n"
+                    + request
+                ),
+            },
+        ]
+        state = await get_state(self.view.uid)
+        base = resolve_state(state)
+        err, draft = await outfit_ai.generate_draft(
+            self.view.idea, bot_name="Hoshino",
+            base_outfit=f"{base['label']}: {base['desc']}",
+            image_desc=self.view.image_desc,
+            references=await reference_catalog(self.view.uid, nsfw),
+            tool_references=await reference_catalog(self.view.uid, nsfw, include_custom=True),
+            nsfw=nsfw,
+            status_cb=status,
+            history=history,
+        )
+        if err:
+            await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
+            await it.followup.send(err, ephemeral=True)
+            return
+        if _edit_rename_requested(edit_idea):
+            draft["name"] = _unique_ai_name(state, draft["name"])
+        else:
+            draft["name"] = old_draft.get("name") or draft["name"]
+        self.view.history = history
+        self.view.draft = draft
+        await it.edit_original_response(content=None, embed=self.view._embed(), view=self.view)
 
 
 async def start_ai_draft(message, idea):
@@ -828,6 +951,7 @@ async def start_ai_draft(message, idea):
         base_outfit=f"{base['label']}: {base['desc']}",
         image_desc=image_desc,
         references=await reference_catalog(uid, nsfw),
+        tool_references=await reference_catalog(uid, nsfw, include_custom=True),
         nsfw=nsfw,
         status_cb=status,
     )

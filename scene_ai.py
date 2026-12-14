@@ -146,7 +146,7 @@ Chỉ mô tả bối cảnh, không mô tả hành vi tình dục/bộ phận si
     return "Không đọc được ảnh tham khảo. Thử ảnh khác hoặc mô tả bằng chữ.", ""
 
 
-async def generate_draft(idea, bot_name="Hina", base_scene="", image_desc="", references="", nsfw=False, status_cb=None):
+async def generate_draft(idea, bot_name="Hina", base_scene="", image_desc="", references="", tool_references="", nsfw=False, status_cb=None, history=None):
     idea = " ".join(str(idea or "").split())
     base_scene = " ".join(str(base_scene or "").split())[:2000]
     image_desc = " ".join(str(image_desc or "").split())[:2000]
@@ -175,6 +175,9 @@ async def generate_draft(idea, bot_name="Hina", base_scene="", image_desc="", re
             ),
         },
     ]
+    for item in history or []:
+        if isinstance(item, dict):
+            messages.append(dict(item))
     async def emit(stage, detail):
         if status_cb is not None:
             try:
@@ -192,6 +195,7 @@ async def generate_draft(idea, bot_name="Hina", base_scene="", image_desc="", re
                 temperature=0.8,
                 max_tokens=8192,
                 references=references,
+                tool_references=tool_references or references,
                 tools_allowed=(attempt == 0),
                 think_detail=f"Đang suy nghĩ (lần {attempt + 1})...",
                 generate_detail="Đang viết scene...",
