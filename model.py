@@ -90,6 +90,7 @@ class _ControlTagFilter:
 
     def __init__(self):
         self._pending = ""
+        self.completed_tags = []
 
     def feed(self, text: str) -> str:
         self._pending += text or ""
@@ -109,11 +110,16 @@ class _ControlTagFilter:
                 self._pending = self._pending[safe_end:]
                 return "".join(visible)
 
-            visible.append(self._pending[cursor:opening.start()])
+            before = self._pending[cursor:opening.start()]
+            if before:
+                visible.append(before)
+            if not (visible and visible[-1].endswith("\n")):
+                visible.append("\n")
             closing = _CONTROL_TAG_RE.match(self._pending, opening.start())
             if not closing:
                 self._pending = self._pending[opening.start():]
                 return "".join(visible)
+            self.completed_tags.append(self._pending[opening.start():closing.end()])
             cursor = closing.end()
 
         self._pending = ""
@@ -126,6 +132,10 @@ class _ControlTagFilter:
         if _UNCLOSED_MOOD_RE.search(text):
             logger.warning("[tags] bỏ <mood> chưa đóng ở cuối stream")
         return _UNCLOSED_MOOD_RE.sub("", text)
+
+    def drain_completed_tags(self):
+        tags, self.completed_tags = self.completed_tags, []
+        return tags
 
 
 def _is_unsupported_media(error: Exception) -> bool:
@@ -586,8 +596,17 @@ async def call_model(
                         # chỉ cần đợi đủ arguments; text thì gửi theo pipeline bình thường.
                         if stream_reply:
                             visible = thought_filter.feed(content_buf)
-                            if visible:
-                                line_buf += control_filter.feed(visible)
+                            filtered = control_filter.feed(visible)
+                            if filtered:
+                                line_buf += filtered
+                            for raw_tag in control_filter.drain_completed_tags():
+                                if any(key in raw_tag.lower() for key in ("outfit_scene", "scene_outfit", "outfit_reset")):
+                                    _tag_clean, _tagged_now = await outfits.apply_scene_outfit_tags(
+                                        raw_tag, channel.id, turn_id=message_id, uid=author.id
+                                    )
+                                    if _tagged_now:
+                                        scene_outfit_tagged_any = True
+                            if filtered:
                                 line_buf, did_send = await _flush_lines(channel, line_buf, send_state)
                                 sent_any = sent_any or did_send
             except Exception as exc:
@@ -621,6 +640,7 @@ async def call_model(
                 if partial_state is not None:
                     partial_state["reply"] = "\n".join(send_state.get("sent_lines") or [])
                     partial_state["messages"] = messages
+                    partial_state["raw_content"] = content_buf
                 if stream_client is not None:
                     await stream_client.close()
 
@@ -636,7 +656,8 @@ async def call_model(
             # tạm theo channel; <outfit_reset/> có thể đưa preset đã lưu về default.
             # Tag không bao giờ hiện ra Discord.
             clean_content, _scene_tagged = await outfits.apply_scene_outfit_tags(
-                clean_content, channel.id, turn_id=message_id, uid=author.id
+                clean_content, channel.id, turn_id=message_id, uid=author.id,
+                apply=not scene_outfit_tagged_any,
             )
             scene_outfit_tagged_any = scene_outfit_tagged_any or _scene_tagged
             if _scene_tagged:

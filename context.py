@@ -603,12 +603,16 @@ async def build_messages_from_channel(
             )
         elif user_gender == gender_memory.GENDER_MALE:
             dynamic_parts.append(
-                '[Xưng hô cuối] Người nhắn là NAM: ưu tiên "Sensei"; nếu dùng "thầy" thì tối đa 1 lần và ít hơn "Sensei"; không gọi "cô"/"chị".'
+                '[Xưng hô cuối] Người nhắn là NAM: ưu tiên "Sensei"; "thầy" tối đa 1 lần/lượt, luôn ít hơn "Sensei", không lặp trong action; không gọi "cô"/"chị".'
             )
         else:
             dynamic_parts.append(
-                '[Xưng hô cuối] Chưa rõ giới tính: ưu tiên "Sensei"/tên; nếu dùng "thầy" thì tối đa 1 lần và ít hơn "Sensei"; không gọi "cô"/"chị".'
+                '[Xưng hô cuối] Chưa rõ giới tính: ưu tiên "Sensei"/tên; "thầy" tối đa 1 lần/lượt, luôn ít hơn "Sensei", không lặp trong action; không gọi "cô"/"chị".'
             )
+    if enable_nsfw:
+        dynamic_parts.append(
+            '[Trang phục cuối] Nếu lượt này cởi/thay bất kỳ món nào (áo khoác, sơ mi, váy, bra, quần lót, tất, giày...), PHẢI phát <outfit_scene> NGAY trong lượt đó. Tag ghi TOÀN BỘ đồ còn mặc từ đầu đến chân, kể cả bra/đồ lót/pasties; món đã bỏ ghi rõ "không mặc ..."; nếu đang dán miếng dán/pasties thì ghi rõ; narration và tag phải khớp, không tả món đã bỏ là vẫn đang mặc; không chỉ ghi món vừa đổi, không đợi lượt sau. Xưng hô: nữ CẤM "thầy"; nam/unknown tối đa 1 "thầy"/lượt, ưu tiên "Sensei".'
+        )
     system_content = get_hoshino_system_prompt(nsfw=enable_nsfw, partner_name=current_author.display_name)
     msgs = [{"role": "system", "content": system_content}]
 

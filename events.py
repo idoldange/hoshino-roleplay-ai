@@ -18,6 +18,7 @@ from mc_console import print_fake_mc_done_log
 from memory_reflection import reflect_and_update_memory
 from daily_memory import daily_summary_loop
 from model import IGNORE_REPLY, call_model
+import outfits
 from model_settings import get_model_for_user
 from status_notifier import notify_online
 from affection import affection
@@ -63,14 +64,6 @@ async def _send_action_markers(channel, markers) -> None:
             await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
         except Exception:
             logger.warning("Không gửi được marker hành động: %s", text, exc_info=True)
-
-
-def _cancel_reflection(user_id: int) -> None:
-    """Huỷ reflection đang chạy của user (nếu có) để không đụng lượt mới."""
-    task = _reflection_tasks.pop(int(user_id), None)
-    if task is not None and not task.done():
-        task.cancel()
-        logger.info("Huỷ reflection đang chạy của user=%s", user_id)
 
 
 async def _save_cancelled_turn(author, channel, message, user_text: str, partial_state: dict) -> None:
@@ -148,6 +141,19 @@ async def _run_request(channel, request, state):
                 finally:
                     gifts.CUSTOM_GIFT_ACTIVE.reset(custom_gift_token)
             except asyncio.CancelledError:
+                raw_content = partial_state.get("raw_content") or ""
+                if raw_content:
+                    try:
+                        await asyncio.shield(
+                            outfits.apply_scene_outfit_tags(
+                                raw_content, channel.id, turn_id=message.id, uid=request_author.id
+                            )
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Không áp dụng được outfit tag của lượt bị huỷ user=%s",
+                            request_author.id,
+                        )
                 await asyncio.shield(
                     _save_cancelled_turn(request_author, channel, message, user_text, partial_state)
                 )
@@ -192,7 +198,6 @@ async def _run_request(channel, request, state):
                 guild_id=guild_id, guild_name=guild_name, keep=config.GLOBAL_HISTORY_KEEP,
             )
             messages_with_reply = used_messages + [{"role": "assistant", "content": reply}]
-            _cancel_reflection(request_author.id)
             reflection_task = asyncio.create_task(
                 reflect_and_update_memory(
                     channel.id,
@@ -243,7 +248,6 @@ def _enqueue_request(channel, request):
             "Huỷ lượt đang chạy của user=%s channel=%s do có tin nhắn mới",
             request["author"].id, channel.id,
         )
-        _cancel_reflection(request["author"].id)
         active.cancel()
         request["user_text"] = f"{current_request['user_text']}\n{request['user_text']}"
         state["request"] = request
