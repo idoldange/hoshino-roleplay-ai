@@ -459,7 +459,7 @@ def _scene_ai_embed(draft, idea):
 
 
 
-def _ai_status_embed(stage, detail):
+def _ai_status_text(stage, detail):
     icons = {
         "think": "🧠",
         "preset": "📚",
@@ -468,13 +468,16 @@ def _ai_status_embed(stage, detail):
         "generate": "🪄",
         "validate": "🧩",
     }
-    embed = discord.Embed(
+    return f"{icons.get(stage, '🪄')} {detail}"
+
+
+def _ai_status_embed(stage, detail, lines=None):
+    text = "\n".join((lines or [])[-12:]) if lines else _ai_status_text(stage, detail)
+    return discord.Embed(
         title="🪄 AI đang tạo scene",
-        description=f"{icons.get(stage, '🪄')} {detail}",
+        description=text,
         color=PANEL_COLOR,
     )
-    embed.set_footer(text="Cập nhật realtime • có thể mất vài chục giây")
-    return embed
 
 
 class SceneAIDraftView(discord.ui.View):
@@ -535,10 +538,17 @@ class SceneAIDraftView(discord.ui.View):
             return
         await it.response.defer()
         nsfw = await _channel_nsfw_from_it(it)
+        status_lines = []
+
+        def status_embed(stage, detail):
+            line = _ai_status_text(stage, detail)
+            if not status_lines or status_lines[-1] != line:
+                status_lines.append(line)
+            return _ai_status_embed(stage, detail, status_lines)
 
         async def status(stage, detail):
             try:
-                await it.edit_original_response(embed=_ai_status_embed(stage, detail))
+                await it.edit_original_response(embed=status_embed(stage, detail))
             except Exception:
                 pass
 
@@ -602,7 +612,15 @@ class SceneAIDraftModal(discord.ui.Modal, title="AI tạo preset scene"):
         if not ok:
             await it.response.send_message(f"Đợi {wait}s nữa rồi thử lại nha.", ephemeral=True)
             return
-        await it.response.send_message(embed=_ai_status_embed("think", "Đã nhận form, đang đọc ý tưởng/ảnh..."))
+        status_lines = []
+
+        def status_embed(stage, detail):
+            line = _ai_status_text(stage, detail)
+            if not status_lines or status_lines[-1] != line:
+                status_lines.append(line)
+            return _ai_status_embed(stage, detail, status_lines)
+
+        await it.response.send_message(embed=status_embed("think", "Đã nhận form, đang đọc ý tưởng/ảnh..."))
         from outfits import _read_first_image
         image_bytes, image_mime, image_err = await _read_first_image(
             getattr(self.file_input, "values", []) or []
@@ -614,7 +632,7 @@ class SceneAIDraftModal(discord.ui.Modal, title="AI tạo preset scene"):
         idea = " ".join(str(self.idea.value or "").split())
         image_desc = ""
         if image_bytes:
-            await it.edit_original_response(embed=_ai_status_embed("think", "Đang phân tích ảnh tham khảo..."))
+            await it.edit_original_response(embed=status_embed("think", "Đang phân tích ảnh tham khảo..."))
             err, image_desc = await scene_ai.describe_image(image_bytes, image_mime, nsfw=nsfw)
             if err:
                 await it.edit_original_response(content=err, embed=None, view=None)
@@ -626,13 +644,13 @@ class SceneAIDraftModal(discord.ui.Modal, title="AI tạo preset scene"):
                 view=None,
             )
             return
-        await it.edit_original_response(embed=_ai_status_embed("preset", "Đang đọc preset tham khảo..."))
+        await it.edit_original_response(embed=status_embed("preset", "Đang đọc preset tham khảo..."))
         state = await get_state(self.panel.channel_id, self.panel.uid)
         base = resolve_state(state)
 
         async def status(stage, detail):
             try:
-                await it.edit_original_response(embed=_ai_status_embed(stage, detail))
+                await it.edit_original_response(embed=status_embed(stage, detail))
             except Exception:
                 pass
 
@@ -678,11 +696,19 @@ async def start_ai_draft(message, idea):
     if not ok:
         await message.channel.send(f"Đợi {wait}s nữa rồi thử lại nha.")
         return
-    msg = await message.channel.send(embed=_ai_status_embed("think", "Đã nhận yêu cầu, đang xử lý..."))
+    status_lines = []
+
+    def status_embed(stage, detail):
+        line = _ai_status_text(stage, detail)
+        if not status_lines or status_lines[-1] != line:
+            status_lines.append(line)
+        return _ai_status_embed(stage, detail, status_lines)
+
+    msg = await message.channel.send(embed=status_embed("think", "Đã nhận yêu cầu, đang xử lý..."))
     nsfw = await _channel_nsfw_from_it(message)
     image_desc = ""
     if image_bytes:
-        await msg.edit(embed=_ai_status_embed("think", "Đang phân tích ảnh tham khảo..."))
+        await msg.edit(embed=status_embed("think", "Đang phân tích ảnh tham khảo..."))
         err, image_desc = await scene_ai.describe_image(image_bytes, image_mime, nsfw=nsfw)
         if err:
             await msg.edit(content=err, embed=None)
@@ -692,7 +718,7 @@ async def start_ai_draft(message, idea):
 
     async def status(stage, detail):
         try:
-            await msg.edit(embed=_ai_status_embed(stage, detail))
+            await msg.edit(embed=status_embed(stage, detail))
         except Exception:
             pass
 
