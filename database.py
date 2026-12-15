@@ -1483,6 +1483,16 @@ class Database:
                 row = await cur.fetchone()
         return row["value"] if row else None
 
+    async def get_channel_settings_by_key(self, key: str) -> list[tuple[int, str]]:
+        """Return all channel settings with the given key."""
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT channel_id, value FROM channel_settings WHERE key = ?", (key,)
+            ) as cur:
+                rows = await cur.fetchall()
+        return [(int(row["channel_id"]), row["value"]) for row in rows]
+
     async def set_channel_setting(self, channel_id: int, key: str, value: str):
         """Set a single channel setting value."""
         now = datetime.now(timezone.utc).isoformat()

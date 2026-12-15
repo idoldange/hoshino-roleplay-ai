@@ -371,7 +371,7 @@ async def execute_tool_call(name: str, args: dict, author_id: int, channel_id: i
     if name == "set_outfit":
         result = await outfits.tool_set_outfit(author_id, args, nsfw=nsfw)
         if channel_id is not None and result.startswith("Đã"):
-            outfits.reset_scene_outfit(channel_id)
+            await outfits.reset_scene_outfit(channel_id)
         return result
     if name == "scene_set":
         if channel_id is None:

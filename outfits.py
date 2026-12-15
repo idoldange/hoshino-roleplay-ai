@@ -7,8 +7,10 @@ import config
 from client import db
 import outfit_ai
 from affection import affection
+from logger import logger
 
 SETTING_KEY = "outfit:state"
+SCENE_SETTING_KEY = "outfit:scene_state"
 DEFAULT_KEY = "abydos"
 MAX_CUSTOM, MAX_NAME, MAX_SELECT = 10, 30, 25
 LOT_LUST_REQUIRED = 4
@@ -121,38 +123,72 @@ def _prune_scene(now=None):
         if now - float(item.get("updated_at") or 0) > SCENE_TTL_SECONDS:
             _scene_outfits.pop(cid, None)
 
+async def load_scene_outfits():
+    """Load persisted per-channel scene outfits from DB."""
+    try:
+        rows = await db.get_channel_settings_by_key(SCENE_SETTING_KEY)
+    except Exception:
+        logger.exception("Không tải được trang phục theo cảnh từ DB")
+        return
+    now = time.time()
+    loaded = {}
+    for cid, raw in rows:
+        try:
+            item = json.loads(raw)
+        except Exception:
+            continue
+        if not isinstance(item, dict):
+            continue
+        desc = sanitize(item.get("desc"), MAX_SCENE)
+        updated_at = float(item.get("updated_at") or 0)
+        if not desc or now - updated_at > SCENE_TTL_SECONDS:
+            continue
+        loaded[int(cid)] = {"desc": desc, "updated_at": updated_at or now, "turn_id": item.get("turn_id")}
+    _scene_outfits.clear()
+    _scene_outfits.update(loaded)
+    logger.info("Đã tải %d trang phục theo cảnh từ DB", len(_scene_outfits))
+
+async def _persist_scene_outfit(channel_id):
+    cid = int(channel_id)
+    item = _scene_outfits.get(cid)
+    try:
+        if item is None:
+            await db.delete_channel_setting(cid, SCENE_SETTING_KEY)
+        else:
+            await db.set_channel_setting(cid, SCENE_SETTING_KEY, json.dumps(item, ensure_ascii=False))
+    except Exception:
+        logger.exception("Không lưu được trang phục theo cảnh channel=%s", cid)
+
 def get_scene_outfit(channel_id):
     if channel_id is None:
         return None
     _prune_scene()
     return _scene_outfits.get(int(channel_id))
 
-def set_scene_outfit(channel_id, desc, turn_id=None):
+async def set_scene_outfit(channel_id, desc, turn_id=None):
     if channel_id is None:
         return None
     desc = sanitize(desc, MAX_SCENE)
     if not desc:
-        reset_scene_outfit(channel_id)
+        await reset_scene_outfit(channel_id)
         return None
     _scene_outfits[int(channel_id)] = {
         "desc": desc,
         "updated_at": time.time(),
         "turn_id": turn_id,
     }
+    await _persist_scene_outfit(channel_id)
     return desc
 
-def reset_scene_outfit(channel_id):
+async def reset_scene_outfit(channel_id):
     if channel_id is None:
         return False
-    return _scene_outfits.pop(int(channel_id), None) is not None
+    removed = _scene_outfits.pop(int(channel_id), None) is not None
+    await _persist_scene_outfit(channel_id)
+    return removed
 
-def set_scene_default(channel_id, turn_id=None):
-    """Đưa outfit theo cảnh về đúng Đồng phục Abydos mặc định.
-
-    Khác reset_scene_outfit (xoá override -> quay lại outfit cá nhân hiện tại),
-    hàm này giữ một override mặc định để tránh việc current custom (vd. mecha)
-    lại hiện ra sau khi Hoshino đã thoát khỏi bộ giáp.
-    """
+async def set_scene_default(channel_id, turn_id=None):
+    """Đưa outfit theo cảnh về preset mặc định của nhân vật."""
     if channel_id is None:
         return None
     desc = PRESETS[DEFAULT_KEY]["desc"]
@@ -161,6 +197,7 @@ def set_scene_default(channel_id, turn_id=None):
         "updated_at": time.time(),
         "turn_id": turn_id,
     }
+    await _persist_scene_outfit(channel_id)
     return desc
 
 _CATGIRL_MARKERS = ("tai meo", "cat ear", "catgirl", "cat girl")
@@ -209,18 +246,18 @@ async def apply_scene_outfit_tags(text, channel_id, turn_id=None, apply=True, ui
 
     for body in actions:
         if body is not None:
-            set_scene_outfit(channel_id, body, turn_id=turn_id)
+            await set_scene_outfit(channel_id, body, turn_id=turn_id)
             continue
         # Reset: nếu đang có scene thì đưa scene về Abydos; nếu không có scene
         # thì đổi luôn preset đã lưu về Abydos để custom cũ (vd. mecha) không quay lại.
         if get_scene_outfit(channel_id):
-            set_scene_default(channel_id, turn_id=turn_id)
+            await set_scene_default(channel_id, turn_id=turn_id)
         elif uid is not None:
             err, _ = await set_preset(uid, DEFAULT_KEY, allow_locked=True)
             if err:
-                set_scene_default(channel_id, turn_id=turn_id)
+                await set_scene_default(channel_id, turn_id=turn_id)
         else:
-            set_scene_default(channel_id, turn_id=turn_id)
+            await set_scene_default(channel_id, turn_id=turn_id)
 
     return cleaned, changed
 
@@ -740,7 +777,7 @@ class AIDraftView(discord.ui.View):
             await it.followup.send(err, ephemeral=True)
             return
         if getattr(it, "channel", None) is not None:
-            reset_scene_outfit(it.channel.id)
+            await reset_scene_outfit(it.channel.id)
         await self._refresh_outfit_panel(it)
         await it.edit_original_response(content=_outfit_status(name, self.draft["description"], "Đã lưu và mặc"), embed=None, view=None)
 
@@ -1190,7 +1227,7 @@ class SaveTempOutfitModal(discord.ui.Modal, title="Lưu thành preset"):
         err, _ = await add_custom(self.panel.uid, str(self.name), self.desc)
         if err: await it.followup.send(err, ephemeral=True); return
         if self.panel.scene_desc and self.panel.channel_id is not None:
-            reset_scene_outfit(self.panel.channel_id)
+            await reset_scene_outfit(self.panel.channel_id)
         await it.followup.send(_outfit_status(str(self.name).strip(), self.desc, "Đã lưu thành preset"), ephemeral=True)
         await _refresh_panel(it, self.panel.message, self.panel.uid, self.panel.back_view, self.panel.nsfw)
 
@@ -1238,7 +1275,7 @@ class OutfitView(discord.ui.View):
             self.add_item(b)
     async def _refresh_view(self, it):
         if getattr(it, "channel", None) is not None:
-            reset_scene_outfit(it.channel.id)
+            await reset_scene_outfit(it.channel.id)
         await reset_nsfw_for_sfw(self.uid, self.nsfw)
         channel_id = getattr(getattr(it, "channel", None), "id", None)
         s = await get_state(self.uid); locks = await preset_lock_map(self.uid); v = OutfitView(self.uid, s, back_view=self.back_view, locks=locks, nsfw=self.nsfw, channel_id=channel_id); v.message = it.message
@@ -1314,23 +1351,29 @@ async def open_panel(interaction, uid, back_view=None):
 async def handle(message, arg):
     arg = (arg or "").strip(); low = arg.lower(); uid = message.author.id
     nsfw = _channel_nsfw(message.channel)
-    if getattr(message, "channel", None) is not None:
-        reset_scene_outfit(message.channel.id)
     if not arg or low in ("menu","list","panel"): await send_panel(message); return
     if low == "ai" or low.startswith("ai "):
         await start_ai_draft(message, arg[3:].strip())
         return
     if low == "reset":
         await reset(uid)
+        if getattr(message, "channel", None) is not None:
+            await reset_scene_outfit(message.channel.id)
         default = PRESETS[DEFAULT_KEY]
         await message.channel.send(_outfit_status(default["name"], default["desc"], "Đã quay lại"))
         return
-    if low.startswith("set "): await message.channel.send(await quick_set(uid, arg[4:])); return
+    if low.startswith("set "):
+        result = await quick_set(uid, arg[4:])
+        if result.startswith("Đã") and getattr(message, "channel", None) is not None:
+            await reset_scene_outfit(message.channel.id)
+        await message.channel.send(result); return
     key = find_preset(arg)
     if key:
         err, name = await set_preset(uid, key, nsfw=nsfw)
         if err:
             await message.channel.send(err); return
+        if getattr(message, "channel", None) is not None:
+            await reset_scene_outfit(message.channel.id)
         c = await get_current(uid)
         await message.channel.send(_outfit_status(name, c["desc"])); return
     item = find_custom(await get_state(uid), arg)
@@ -1338,5 +1381,7 @@ async def handle(message, arg):
         err = await set_custom(uid, item["id"])
         if err:
             await message.channel.send(err); return
+        if getattr(message, "channel", None) is not None:
+            await reset_scene_outfit(message.channel.id)
         await message.channel.send(_outfit_status(item["name"], item["desc"])); return
     await message.channel.send("Không rõ preset. Dùng '!outfit' để mở tủ đồ, hoặc '!outfit set <mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu/chất liệu, lót>' để mặc đồ tự chọn.")

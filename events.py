@@ -273,6 +273,7 @@ async def on_ready():
     global _affection_started, _daily_summary_stop, _daily_summary_task, _status_online_sent
     print_fake_mc_done_log()   # MCSS nhận bot đã start ngay khi Discord ready
     await db.init()
+    await outfits.load_scene_outfits()
     if not _status_online_sent:
         _status_online_sent = await notify_online()
     if not _affection_started:
