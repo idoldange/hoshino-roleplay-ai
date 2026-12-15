@@ -17,10 +17,182 @@ from client import db
 from logger import logger
 from affection import affection
 
-_MODEL_HELP_LINE = f"`{config.BOT_PREFIX} model` - Đổi model AI của riêng bạn (dropdown)\n"
-_CONFIG_HELP_LINE = (
-    f"`{config.BOT_PREFIX} config` - Mở bảng cấu hình: model, provider, trang phục, scene, giới tính, identity, độ dài/max token output, số turn lịch sử, nội dung 18+, hành động\n"
-)
+COMMANDS = []
+HELP_CATEGORY_ORDER = ("chat", "memory", "relationship", "settings", "admin")
+HELP_CATEGORY_TITLES = {
+    "chat": "💬 Nói chuyện",
+    "memory": "🧠 Ký ức & hồ sơ",
+    "relationship": "🎭 Cảm xúc & quan hệ",
+    "settings": "⚙️ Cài đặt & tùy biến",
+    "admin": "🛠 Quản trị",
+}
+HELP_PAGE_ALIASES = {
+    "overview": "overview", "home": "overview", "start": "overview",
+    "chat": "chat", "talk": "chat", "noichuyen": "chat",
+    "memory": "memory", "kyuc": "memory",
+    "relationship": "relationship", "quanhe": "relationship", "camxuc": "relationship",
+    "config": "settings", "settings": "settings", "caidat": "settings",
+    "model": "settings", "outfit": "settings", "scene": "settings",
+    "provider": "settings", "identity": "settings",
+    "admin": "admin", "quantri": "admin",
+    "all": "all", "full": "all", "everything": "all",
+}
+
+
+class CommandSpec:
+    def __init__(self, names, category, usage, handler, description,
+                 has_args=False, require_args=False, order=0):
+        self.names = tuple(names)
+        self.category = category
+        self.usage = usage
+        self.handler = handler
+        self.description = description
+        self.has_args = has_args
+        self.require_args = require_args
+        self.order = order
+
+    def matches(self, lowered):
+        for name in self.names:
+            if self.require_args:
+                if lowered.startswith(name + " "):
+                    return True
+            elif lowered == name or (self.has_args and lowered.startswith(name + " ")):
+                return True
+        return False
+
+
+def command(name, *, aliases=(), category="chat", usage=None,
+            has_args=False, require_args=False, order=0):
+    def decorator(fn):
+        lines = (fn.__doc__ or "").strip().splitlines()
+        description = lines[0].strip() if lines else (usage or name)
+        COMMANDS.append(CommandSpec(
+            (name, *aliases), category, usage or name, fn, description,
+            has_args=has_args, require_args=require_args, order=order,
+        ))
+        return fn
+    return decorator
+
+
+def _command_line(spec):
+    return f"• `{config.BOT_PREFIX} {spec.usage}` — {spec.description}"
+
+
+def _help_pages(bot_name):
+    groups = {category: [] for category in HELP_CATEGORY_ORDER}
+    for spec in COMMANDS:
+        groups.setdefault(spec.category, []).append(spec)
+    for specs in groups.values():
+        specs.sort(key=lambda spec: spec.order)
+    overview = (
+        f"**Cách gọi {bot_name}:** `{config.BOT_PREFIX} <nội dung>`\n\n"
+        "Bấm nút bên dưới để xem hướng dẫn.\n"
+        f"💬 **Nói chuyện** — {len(groups.get('chat', []))} lệnh\n"
+        f"🧠 **Ký ức** — {len(groups.get('memory', []))} lệnh\n"
+        f"🎭 **Cảm xúc** — {len(groups.get('relationship', []))} lệnh\n"
+        f"⚙️ **Cài đặt** — {len(groups.get('settings', []))} lệnh\n\n"
+        "Không biết bắt đầu từ đâu? Bấm **Nói chuyện** hoặc **Cài đặt**."
+    )
+    pages = {"overview": (f"📚 Hướng dẫn {bot_name}", overview)}
+    for category in HELP_CATEGORY_ORDER:
+        specs = groups.get(category) or []
+        if not specs:
+            continue
+        pages[category] = (
+            HELP_CATEGORY_TITLES[category],
+            "\n".join(_command_line(spec) for spec in specs),
+        )
+    sections = []
+    for category in HELP_CATEGORY_ORDER:
+        specs = groups.get(category) or []
+        if not specs:
+            continue
+        sections.append(
+            f"**{HELP_CATEGORY_TITLES[category]}**\n"
+            + "\n".join(_command_line(spec) for spec in specs)
+        )
+    pages["all"] = ("📜 Tất cả lệnh", "\n\n".join(sections))
+    return pages
+
+
+def _help_embed(page, bot_name):
+    pages = _help_pages(bot_name)
+    title, text = pages.get(page, pages["overview"])
+    if len(text) > 4000:
+        text = text[:3997] + "..."
+    embed = discord.Embed(title=title, description=text, color=0x5865F2)
+    embed.set_footer(text=f"{bot_name} • prefix: {config.BOT_PREFIX} • {len(COMMANDS)} lệnh")
+    return embed
+
+
+def _bot_display_name(message):
+    guild_me = getattr(message.guild, "me", None) if message.guild else None
+    user = getattr(message.client, "user", None)
+    for candidate in (
+        getattr(guild_me, "display_name", None),
+        getattr(user, "display_name", None),
+        getattr(user, "name", None),
+    ):
+        if candidate:
+            return candidate
+    return "Bot"
+
+
+class HelpView(discord.ui.View):
+    def __init__(self, owner_id, bot_name, page="overview"):
+        super().__init__(timeout=300)
+        self.owner_id = int(owner_id)
+        self.bot_name = bot_name
+        pages = _help_pages(bot_name)
+        self.page = page if page in pages else "overview"
+        self.message = None
+        buttons = (
+            ("Tổng quan", "🏠", "overview", discord.ButtonStyle.secondary, 0),
+            ("Nói chuyện", "💬", "chat", discord.ButtonStyle.secondary, 0),
+            ("Ký ức", "🧠", "memory", discord.ButtonStyle.secondary, 0),
+            ("Cảm xúc", "🎭", "relationship", discord.ButtonStyle.secondary, 1),
+            ("Cài đặt", "⚙️", "settings", discord.ButtonStyle.primary, 1),
+            ("Tất cả", "📜", "all", discord.ButtonStyle.secondary, 1),
+        )
+        for label, emoji, page_key, style, row in buttons:
+            button = discord.ui.Button(label=label, emoji=emoji, style=style, row=row)
+            button.callback = self._page_callback(page_key)
+            self.add_item(button)
+        close = discord.ui.Button(label="Đóng", emoji="✖️", style=discord.ButtonStyle.danger, row=2)
+        close.callback = self._close
+        self.add_item(close)
+
+    def _page_callback(self, page_key):
+        async def callback(interaction):
+            if interaction.user.id != self.owner_id:
+                await interaction.response.send_message(
+                    f"Đây là help của người khác. Gõ `{config.BOT_PREFIX} help` để mở help của bạn nha.",
+                    ephemeral=True,
+                )
+                return
+            self.page = page_key
+            await interaction.response.edit_message(
+                embed=_help_embed(page_key, self.bot_name), view=self
+            )
+        return callback
+
+    async def _close(self, interaction):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                f"Đây là help của người khác. Gõ `{config.BOT_PREFIX} help` để mở help của bạn nha.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.edit_message(content="Đã đóng hướng dẫn.", embed=None, view=None)
+
+    async def on_timeout(self):
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except Exception:
+                pass
 
 _MOOD_VI = {
     "default": "Bình thường", "happy": "Vui vẻ", "delighted": "Rất vui",
@@ -78,36 +250,6 @@ def _vi_why(line: str) -> str:
     for pattern, replacement in _AGE_VI:
         line = pattern.sub(replacement, line)
     return line
-
-HELP_TEXT = f"""**Lệnh của Hoshino Bot** (prefix: `{config.BOT_PREFIX}`)
-`{config.BOT_PREFIX} <nội dung>` - Nói chuyện với Hoshino
-{_CONFIG_HELP_LINE}{_MODEL_HELP_LINE}`{config.BOT_PREFIX} clear` - Đánh dấu mốc, Hoshino sẽ không đọc lịch sử cũ hơn mốc này nữa
-`{config.BOT_PREFIX} addchannel` - Bật auto-respond cho kênh hiện tại (Hoshino trả lời mọi tin nhắn, không cần prefix/mention)
-`{config.BOT_PREFIX} removechannel` - Tắt auto-respond cho kênh hiện tại
-`{config.BOT_PREFIX} remember <nội dung>` - Nhờ Hoshino ghi nhớ điều gì đó về bạn
-`{config.BOT_PREFIX} identity` - Đặt/sửa identity (mô tả bản thân/nhân vật) luôn được nạp vào context
-`{config.BOT_PREFIX} forget` - Xoá toàn bộ ghi nhớ về bạn (xác nhận bằng modal)
-`{config.BOT_PREFIX} reasoning` - Xem reasoning gần nhất mà model đã suy nghĩ ở kênh này (nếu model có hỗ trợ)
-`{config.BOT_PREFIX} affection` - Xem mood, bond, lust, experience và quan hệ đặc biệt hiện tại
-`{config.BOT_PREFIX} stats` - Xem thống kê thân mật (mọi nơi, có nút tóm tắt)
-`{config.BOT_PREFIX} milestones` - Xem cột mốc, ngày bên nhau và sinh nhật sắp tới
-`{config.BOT_PREFIX} treasures` - Xem 10 kỷ niệm gần nhất
-`{config.BOT_PREFIX} birthday [DD/MM|clear]` - Lưu/xem/xoá sinh nhật của bạn
-`{config.BOT_PREFIX} promises` - Xem lời hứa còn hiệu lực từ tóm tắt gần nhất (DM-only)
-`{config.BOT_PREFIX} mood` - Xem toàn bộ trục cảm xúc (NSFW/DM kèm arousal)
-`{config.BOT_PREFIX} action` - Bật/tắt mô tả hành động bằng \*...\*
-`{config.BOT_PREFIX} lust reset` - Reset Lust về 0 (manual)
-`{config.BOT_PREFIX} arousal reset [@user]` - Reset arousal (hưng phấn) về 0; kèm @user nếu là admin
-`{config.BOT_PREFIX} speedrun` - Bật/tắt speedrun mode (lần đầu bật: Bond tối thiểu 60, Lust tối thiểu lv8; Bond tăng x2.5, 18+ mở ngay, phù hợp thỏa mãn nhanh. Tắt KHÔNG mất tiến độ đã gain)
-`{config.BOT_PREFIX} gift` - Tặng quà cho Hoshino (dropdown, `gift <món>` hoặc quà tự chọn)
-`{config.BOT_PREFIX} outfit` - Tủ đồ: đổi preset, thêm/sửa/xoá trang phục tự chọn (mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu/chất liệu, lót; không chỉ phụ kiện)
-`{config.BOT_PREFIX} outfit ai <ý tưởng>` - AI tạo draft trang phục từ ý tưởng/ảnh, xem trước rồi xác nhận lưu/mặc; nút `AI sửa` trên panel cho chọn preset nền và ghi đè preset custom; AI có web search/fetch (Jina) và đọc preset khi cần
-`{config.BOT_PREFIX} scene` - Mở bảng scene của kênh (preset, preset riêng của user, cảnh tạm)
-`{config.BOT_PREFIX} scene ai <ý tưởng>` - AI tạo draft scene từ ý tưởng/ảnh; nút `AI sửa` trên panel cho chọn preset nền và ghi đè preset custom; AI có web search/fetch (Jina) và đọc preset khi cần
-`{config.BOT_PREFIX} help` - Xem lại danh sách lệnh này
-
-"""
-
 
 def _split_for_discord(text: str, limit: int = 1900) -> list[str]:
     """Chia text dài thành nhiều tin nhắn dưới giới hạn 2000 ký tự của Discord."""
@@ -1860,31 +2002,54 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
         "[CMD] %s (%s) trong channel=%s: %r",
         message.author, message.author.id, message.channel.id, lowered,
     )
+    ordered = sorted(
+        COMMANDS,
+        key=lambda spec: (-max(len(name) for name in spec.names), spec.order),
+    )
+    for spec in ordered:
+        if spec.matches(lowered):
+            await spec.handler(message, user_text, lowered)
+            return True
+    return False
 
+@command("clear", category="chat", usage="clear", order=0)
+async def cmd_clear(message, user_text, lowered):
+    """Bỏ qua lịch sử chat cũ; bot chỉ đọc tin nhắn mới từ mốc này."""
     if lowered == "clear":
         await message.channel.send(config.CLEAR_CONFIRM_TEXT)
         return True
+    return False
 
+@command("gift", category="relationship", usage="gift [món quà]", has_args=True, order=1)
+async def cmd_gift(message, user_text, lowered):
+    """Tặng quà cho bot."""
     if lowered == "gift" or lowered.startswith("gift "):
         arg = user_text.strip()[4:].strip()
         await gifts.handle(message, arg)
         return True
+    return False
 
+@command("outfit", category="settings", usage="outfit [mô tả]", has_args=True, order=2)
+async def cmd_outfit(message, user_text, lowered):
+    """Mở bảng quần áo hoặc đổi quần áo."""
     if lowered == "outfit" or lowered.startswith("outfit "):
         arg = user_text.strip()[6:].strip()
         await outfits.handle(message, arg)
         return True
+    return False
 
+@command("scene", category="settings", usage="scene [mô tả]", has_args=True, order=3)
+async def cmd_scene(message, user_text, lowered):
+    """Mở bảng bối cảnh hoặc đổi bối cảnh."""
     if lowered == "scene" or lowered.startswith("scene "):
         arg = user_text.strip()[5:].strip()
         await scenes.handle(message, arg)
         return True
+    return False
 
-    if lowered == "help":
-        for part in _split_for_discord(HELP_TEXT):
-            await message.channel.send(part)
-        return True
-
+@command("config", category="settings", usage="config", order=5)
+async def cmd_config(message, user_text, lowered):
+    """Mở bảng cài đặt chung: model, quần áo, bối cảnh, hồ sơ, độ dài trả lời, 18+, hành động."""
     if lowered == "config":
         try:
             profiles = await endpoint_profiles.list_profiles(message.author.id)
@@ -1900,7 +2065,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
         view = ConfigView(message.author.id, profiles, current_info, settings)
         await message.channel.send(embed=view.render_embed(), view=view)
         return True
+    return False
 
+@command("addchannel", category="admin", usage="addchannel", aliases=('add channel',), order=6)
+async def cmd_addchannel(message, user_text, lowered):
+    """Bật bot tự trả lời mọi tin nhắn trong kênh này."""
     if lowered in ("addchannel", "add channel"):
         perms = getattr(message.author, "guild_permissions", None)
         if not message.guild or not (perms and perms.manage_guild):
@@ -1909,7 +2078,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
         await db.add_auto_channel(message.channel.id, message.guild.id)
         await message.channel.send(f"Đã bật auto-respond ở kênh này. Giờ em sẽ trả lời mọi tin nhắn ở đây luôn~")
         return True
+    return False
 
+@command("removechannel", category="admin", usage="removechannel", aliases=('remove channel',), order=7)
+async def cmd_removechannel(message, user_text, lowered):
+    """Tắt bot tự trả lời trong kênh này."""
     if lowered in ("removechannel", "remove channel"):
         perms = getattr(message.author, "guild_permissions", None)
         if not message.guild or not (perms and perms.manage_guild):
@@ -1921,7 +2094,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
         else:
             await message.channel.send("Kênh này đâu có bật auto-respond đâu Sensei?")
         return True
+    return False
 
+@command("remember", category="memory", usage="remember <nội dung>", has_args=True, require_args=True, order=8)
+async def cmd_remember(message, user_text, lowered):
+    """Nhờ bot ghi nhớ một điều về bạn."""
     if lowered.startswith("remember "):
         note = user_text[len("remember "):].strip()
         if note:
@@ -1930,7 +2107,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
         else:
             await message.channel.send("Nhớ... cái gì cơ Sensei? Chưa thấy nói gì hết á.")
         return True
+    return False
 
+@command("identity", category="memory", usage="identity", aliases=('id',), order=9)
+async def cmd_identity(message, user_text, lowered):
+    """Mở hồ sơ nhân vật của bạn."""
     if lowered in ("identity", "id"):
         if message.attachments:
             try:
@@ -1946,12 +2127,20 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
         view = IdentityView(message.author.id, current)
         view.message = await message.channel.send(view.render(), view=view)
         return True
+    return False
 
+@command("identity clear", category="memory", usage="identity clear", aliases=('id clear',), order=10)
+async def cmd_identity_clear(message, user_text, lowered):
+    """Xoá hồ sơ nhân vật của bạn."""
     if lowered in ("identity clear", "id clear"):
         await db.clear_identity(message.author.id)
         await message.channel.send("Đã xóa identity của bạn rồi nha.")
         return True
+    return False
 
+@command("forget", category="memory", usage="forget", order=11)
+async def cmd_forget(message, user_text, lowered):
+    """Xoá toàn bộ dữ liệu của bạn."""
     if lowered == "forget":
         username = getattr(message.author, "name", None) or str(message.author)
         view = ForgetConfirmView(message.author.id, username)
@@ -1960,7 +2149,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
             view=view,
         )
         return True
+    return False
 
+@command("reasoning", category="admin", usage="reasoning", order=12)
+async def cmd_reasoning(message, user_text, lowered):
+    """Xem lý do suy nghĩ gần nhất của bot."""
     if lowered == "reasoning":
         row = await db.get_last_reasoning(message.channel.id, message.author.id)
         if not row:
@@ -1971,7 +2164,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
                 text = text[:1800] + "\n...[cắt bớt]..."
             await message.channel.send(f"🧠 Reasoning gần nhất ({row['created_at']}):\n```{text}```")
         return True
+    return False
 
+@command("model", category="settings", usage="model", order=13)
+async def cmd_model(message, user_text, lowered):
+    """Đổi model AI riêng cho bạn."""
     if lowered == "model":
         try:
             models = await model_settings.available_models(message.author.id)
@@ -1986,7 +2183,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
         view = ModelSelectView(models, message.author.id, current_name, current_info)
         view.message = await message.channel.send(view.render(), view=view)
         return True
+    return False
 
+@command("action", category="relationship", usage="action [on|off]", aliases=('actions',), has_args=True, order=14)
+async def cmd_action(message, user_text, lowered):
+    """Bật/tắt mô tả hành động bằng *...*."""
     if lowered in ("action", "actions") or lowered.startswith("action "):
         enabled = None
         arg = lowered.split(" ", 1)[1].strip() if " " in lowered else ""
@@ -2003,12 +2204,20 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
             else "Đã TẮT kiểu mô tả hành động bằng \\*...\\* nha~"
         )
         return True
+    return False
 
+@command("lust reset", category="admin", usage="lust reset", order=15)
+async def cmd_lust_reset(message, user_text, lowered):
+    """Đưa Lust của bạn về 0."""
     if lowered == "lust reset":
         await affection.reset_lewd(message.author.id)
         await message.channel.send("Đã reset Lust của Sensei về 0 nha~")
         return True
+    return False
 
+@command("arousal reset", category="admin", usage="arousal reset", aliases=('reset arousal',), order=16)
+async def cmd_arousal_reset(message, user_text, lowered):
+    """Đưa arousal của bạn về 0."""
     if lowered in ("arousal reset", "reset arousal"):
         target = message.author
         mentioned = message.mentions[0] if message.mentions else None
@@ -2024,7 +2233,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
         else:
             await message.channel.send(f"Đã reset arousal của {target.display_name} về 0 nha~")
         return True
+    return False
 
+@command("speedrun", category="relationship", usage="speedrun", order=17)
+async def cmd_speedrun(message, user_text, lowered):
+    """Bật/tắt speedrun."""
     if lowered == "speedrun":
         result = await affection.toggle_speedrun(message.author.id)
         if result["state"]:
@@ -2065,7 +2278,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
             ]
         await message.channel.send("\n".join(lines))
         return True
+    return False
 
+@command("mood", category="relationship", usage="mood", order=18)
+async def cmd_mood(message, user_text, lowered):
+    """Xem toàn bộ cảm xúc hiện tại."""
     if lowered == "mood":
         is_dm = message.guild is None or bool(getattr(message.channel, "nsfw", False))
         d = affection.describe_mood(message.author.id, is_dm=is_dm)
@@ -2090,35 +2307,55 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
             lines.append(f"💗 **Độ nứng** — {make_bar(arousal, 100.0, 10)} {arousal:.0f}/100")
         await message.channel.send("\n".join(lines))
         return True
+    return False
 
+@command("stats", category="relationship", usage="stats", order=19)
+async def cmd_stats(message, user_text, lowered):
+    """Xem thống kê thân mật."""
     if lowered == "stats":
         await message.channel.send(
             embed=await _intimacy_stats_embed(message.author.id),
             view=IntimacyStatsView(message.author.id),
         )
         return True
+    return False
 
+@command("milestones", category="memory", usage="milestones", aliases=('milestone',), order=20)
+async def cmd_milestones(message, user_text, lowered):
+    """Xem các cột mốc."""
     if lowered in ("milestones", "milestone"):
         include_nsfw = message.guild is None or bool(getattr(message.channel, "nsfw", False))
         await message.channel.send(
             embed=await _milestones_embed(message.author.id, include_nsfw=include_nsfw)
         )
         return True
+    return False
 
+@command("treasures", category="memory", usage="treasures", aliases=('treasure',), order=21)
+async def cmd_treasures(message, user_text, lowered):
+    """Xem kỷ niệm."""
     if lowered in ("treasures", "treasure"):
         include_nsfw = message.guild is None or bool(getattr(message.channel, "nsfw", False))
         await message.channel.send(
             embed=await _treasures_embed(message.author.id, include_nsfw=include_nsfw)
         )
         return True
+    return False
 
+@command("promises", category="memory", usage="promises", order=22)
+async def cmd_promises(message, user_text, lowered):
+    """Xem lời hứa (chỉ trong DM)."""
     if lowered == "promises":
         if message.guild is not None:
             await message.channel.send("Uhe~ chuyện lời hứa chỉ xem trong DM thôi nha Sensei.")
             return True
         await message.channel.send(embed=await _promises_embed(message.author.id))
         return True
+    return False
 
+@command("birthday", category="memory", usage="birthday [DD/MM|clear]", has_args=True, order=23)
+async def cmd_birthday(message, user_text, lowered):
+    """Xem hoặc lưu sinh nhật."""
     if lowered == "birthday" or lowered.startswith("birthday "):
         arg = user_text.strip()[len("birthday"):].strip()
         if not arg or arg.lower() in ("view", "xem"):
@@ -2136,7 +2373,11 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
             return True
         await message.channel.send(embed=await _birthday_embed(message.author.id))
         return True
+    return False
 
+@command("affection", category="relationship", usage="affection", aliases=('bond',), order=24)
+async def cmd_affection(message, user_text, lowered):
+    """Xem Bond, Lust và cảm xúc."""
     if lowered in ("affection", "bond"):
         is_dm = message.guild is None or bool(getattr(message.channel, "nsfw", False))
         d = affection.describe_mood(message.author.id, is_dm=is_dm)
@@ -2219,5 +2460,19 @@ async def handle_command(message: discord.Message, user_text: str) -> bool:
             parts.append(f"💞 **Quan hệ đặc biệt** — {rel.strip()}")
         await message.channel.send("\n".join(parts))
         return True
-
     return False
+
+@command("help", category="chat", usage="help [nhóm]", has_args=True, order=999)
+async def cmd_help(message, user_text, lowered):
+    """Mở hướng dẫn sử dụng."""
+    arg = lowered[4:].strip()
+    page = HELP_PAGE_ALIASES.get(arg, arg) if arg else "overview"
+    bot_name = _bot_display_name(message)
+    pages = _help_pages(bot_name)
+    if page not in pages:
+        page = "overview"
+    view = HelpView(message.author.id, bot_name, page)
+    view.message = await message.channel.send(
+        embed=_help_embed(page, bot_name), view=view
+    )
+    return True

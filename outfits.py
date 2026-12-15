@@ -398,11 +398,11 @@ async def quick_set(uid, desc):
     s = await get_state(uid)
     for c in s["custom"]:
         if c["desc"] == desc:
-            s["current"] = {"type":"custom","id":c["id"]}; await save_state(uid,s); return f"Đã mặc lại **{c['name']}**."
+            s["current"] = {"type":"custom","id":c["id"]}; await save_state(uid,s); return _outfit_status(c["name"], c["desc"], "Đã mặc lại")
     if len(s["custom"]) >= MAX_CUSTOM:
-        await set_inline(uid, desc); return "Đã đổi trang phục tạm (tủ đồ đã đầy, chưa lưu preset)."
+        await set_inline(uid, desc); return "Đã đổi trang phục tạm (tủ đồ đã đầy, chưa lưu preset)." + chr(10) + "👗 " + sanitize(desc, 900)
     name = await _auto_name(s); err, _ = await add_custom(uid, name, desc)
-    return err or f"Đã lưu và mặc **{name}**."
+    return err or _outfit_status(name, desc, "Đã lưu và mặc")
 
 
 async def reference_catalog(uid, nsfw=False, include_custom=False):
@@ -475,12 +475,12 @@ async def tool_set_outfit(uid, args, nsfw=False):
             err, label = await set_preset(uid, key, allow_locked=True, nsfw=nsfw)
             if err: return err
             await unlock_preset(uid, key)
-            _tool_last[uid] = now; return f"Đã đổi sang {label}."
+            _tool_last[uid] = now; c = await get_current(uid); return _outfit_status(label, c["desc"])
         item = find_custom(await get_state(uid), outfit)
         if item:
             err = await set_custom(uid, item["id"])
             if err: return err
-            _tool_last[uid] = now; return f"Đã đổi sang {item['name']}."
+            _tool_last[uid] = now; return _outfit_status(item["name"], item["desc"])
         return "Trang phục không có trong danh sách. Dùng đúng giá trị trong enum 'outfit'."
 
     if not desc: return "Cần 'outfit' để mặc bộ có sẵn, hoặc 'description' để tạo/sửa bộ mới."
@@ -493,12 +493,12 @@ async def tool_set_outfit(uid, args, nsfw=False):
     if target:
         err = await edit_custom(uid, target["id"], target["name"], desc)
         if err: return err
-        _tool_last[uid] = now; return f"Đã cập nhật và mặc lại **{target['name']}**."
+        _tool_last[uid] = now; return _outfit_status(target["name"], desc, "Đã cập nhật và mặc lại")
     if name and find_preset(name): return "Tên này trùng preset có sẵn, chọn trong enum 'outfit' thay vì tạo mới."
     if not name: name = await _auto_name(state)
     err, _cid = await add_custom(uid, name, desc)
     if err: return err
-    _tool_last[uid] = now; return f"Đã tạo và mặc **{name}**."
+    _tool_last[uid] = now; return _outfit_status(name, desc, "Đã tạo và mặc")
 
 async def _owner_ok(it, uid):
     if it.user.id != uid:
@@ -515,6 +515,12 @@ def _public_desc(desc, lust, bond=0):
         return desc
     i = desc.lower().find("lót:")
     return desc[:i].rstrip("; ").rstrip() if i >= 0 else desc
+
+def _outfit_status(label, desc, verb="Đã đổi sang"):
+    desc = sanitize(desc, 900)
+    text = f"{verb} **{label}**."
+    return text + ((chr(10) + "👗 " + desc) if desc else "")
+
 
 def _short_desc(text, limit=3500):
     text = str(text or "")
@@ -711,7 +717,7 @@ class AIDraftView(discord.ui.View):
             return
         await self._refresh_outfit_panel(it)
         await it.edit_original_response(
-            content=f"Đã ghi đè preset **{self.draft['name']}**.",
+            content=_outfit_status(self.draft["name"], self.draft["description"], "Đã ghi đè preset"),
             embed=None,
             view=None,
         )
@@ -736,7 +742,7 @@ class AIDraftView(discord.ui.View):
         if getattr(it, "channel", None) is not None:
             reset_scene_outfit(it.channel.id)
         await self._refresh_outfit_panel(it)
-        await it.edit_original_response(content=f"Đã lưu và mặc **{name}**.", embed=None, view=None)
+        await it.edit_original_response(content=_outfit_status(name, self.draft["description"], "Đã lưu và mặc"), embed=None, view=None)
 
     @discord.ui.button(label="Chỉ lưu", emoji="💾", style=discord.ButtonStyle.secondary)
     async def save_only(self, it, button):
@@ -1092,27 +1098,39 @@ async def start_ai_draft(message, idea):
 
 
 
-def _panel_embed(state, lust=0, locks=None, bond=0):
+def _panel_embed(state, lust=0, locks=None, bond=0, channel_id=None):
     c = resolve_state(state)
     locks = locks or {}
-    current_desc = _short_desc(_public_desc(c["desc"], lust, bond))
-    if c.get("source") == "preset":
-        lock = locks.get(c.get("key")) or {}
-        if lock.get("locked"):
-            current_desc = "🔒 " + (lock.get("reason") or "Preset này đang khóa.")
-    if c.get("source") == "inline":
-        current_desc += "\n*Đồ tạm chưa lưu. Bấm **Lưu preset** để đặt tên.*"
-    e = discord.Embed(title="🎀 Tủ đồ của Hoshino", description=f"**Đang mặc:** {c['label']}\n{current_desc}\n\nChọn preset bên dưới, hoặc thêm/sửa preset tự chọn. Khi nhập thủ công, mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu sắc/chất liệu và lớp lót nếu có; càng chi tiết càng tốt, không chỉ món mới. Một số preset cần Bond/Lust để mở khóa; preset đang khóa chỉ hiện tên và điều kiện.", color=0xE88BB5)
+    scene = get_scene_outfit(channel_id) if channel_id is not None else None
+    if scene:
+        current_line = (
+            "**Đang mặc theo cảnh:**\n"
+            + _short_desc(scene.get("desc") or "")
+            + "\n*Đồ theo cảnh đang được ưu tiên hơn preset đã chọn.*"
+        )
+    else:
+        current_desc = _short_desc(_public_desc(c["desc"], lust, bond))
+        if c.get("source") == "preset":
+            lock = locks.get(c.get("key")) or {}
+            if lock.get("locked"):
+                current_desc = "🔒 " + (lock.get("reason") or "Preset này đang khóa.")
+        if c.get("source") == "inline":
+            current_desc += "\n*Đồ tạm chưa lưu. Bấm **Lưu preset** để đặt tên.*"
+        current_line = f"**Đang mặc:** {c['label']}\n{current_desc}"
+    e = discord.Embed(title="🎀 Tủ đồ của Hoshino", description=f"{current_line}\n\nChọn preset bên dưới, hoặc thêm/sửa preset tự chọn. Khi nhập thủ công, mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu sắc/chất liệu và lớp lót nếu có; càng chi tiết càng tốt, không chỉ món mới. Một số preset cần Bond/Lust để mở khóa; preset đang khóa chỉ hiện tên và điều kiện.", color=0xE88BB5)
     e.set_footer(text=f"Preset tự chọn: {len(state.get('custom', []))}/{MAX_CUSTOM}")
     return e
+
+
 
 async def _refresh_panel(it, panel, uid, back_view=None, nsfw=None):
     if nsfw is None:
         nsfw = _channel_nsfw(getattr(it, "channel", None))
     await reset_nsfw_for_sfw(uid, nsfw)
-    s = await get_state(uid); locks = await preset_lock_map(uid); v = OutfitView(uid, s, back_view=back_view, locks=locks, nsfw=nsfw); v.message = panel
+    channel_id = getattr(getattr(it, "channel", None), "id", None)
+    s = await get_state(uid); locks = await preset_lock_map(uid); v = OutfitView(uid, s, back_view=back_view, locks=locks, nsfw=nsfw, channel_id=channel_id); v.message = panel
     bond = float(affection.get_bond(int(uid)) or 0)
-    await panel.edit(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond), view=v)
+    await panel.edit(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond, channel_id=channel_id), view=v)
 
 class OutfitSelect(discord.ui.Select):
     def __init__(self, uid, state, locks=None, nsfw=False):
@@ -1161,8 +1179,8 @@ class EditOutfitModal(discord.ui.Modal, title="Sửa preset trang phục"):
         if err: await it.followup.send(err, ephemeral=True); return
         await _refresh_panel(it, self.panel.message, self.panel.uid, self.panel.back_view)
 
-class SaveTempOutfitModal(discord.ui.Modal, title="Lưu đồ tạm thành preset"):
-    name = discord.ui.TextInput(label="Tên preset", placeholder="Nhập tên cho bộ đồ tạm", max_length=MAX_NAME)
+class SaveTempOutfitModal(discord.ui.Modal, title="Lưu thành preset"):
+    name = discord.ui.TextInput(label="Tên preset", placeholder="Nhập tên cho bộ đồ đang mặc", max_length=MAX_NAME)
     def __init__(self, view, desc, default_name=""):
         super().__init__(); self.panel = view; self.desc = desc
         if default_name: self.name.default = default_name
@@ -1171,7 +1189,9 @@ class SaveTempOutfitModal(discord.ui.Modal, title="Lưu đồ tạm thành prese
         await it.response.defer()
         err, _ = await add_custom(self.panel.uid, str(self.name), self.desc)
         if err: await it.followup.send(err, ephemeral=True); return
-        await it.followup.send(f"Đã lưu thành preset **{str(self.name).strip()}**.", ephemeral=True)
+        if self.panel.scene_desc and self.panel.channel_id is not None:
+            reset_scene_outfit(self.panel.channel_id)
+        await it.followup.send(_outfit_status(str(self.name).strip(), self.desc, "Đã lưu thành preset"), ephemeral=True)
         await _refresh_panel(it, self.panel.message, self.panel.uid, self.panel.back_view, self.panel.nsfw)
 
 class ConfirmDeleteView(discord.ui.View):
@@ -1189,15 +1209,18 @@ class ConfirmDeleteView(discord.ui.View):
         await it.response.edit_message(content="Đã huỷ.", embed=None, view=None)
 
 class OutfitView(discord.ui.View):
-    def __init__(self, uid, state, back_view=None, locks=None, nsfw=False):
+    def __init__(self, uid, state, back_view=None, locks=None, nsfw=False, channel_id=None):
         super().__init__(timeout=300 if back_view else 180)
         self.uid = uid
         self.message = None
         self.back_view = back_view
         self.locks = locks or {}
         self.nsfw = nsfw
+        self.channel_id = channel_id
+        scene = get_scene_outfit(channel_id) if channel_id is not None else None
+        self.scene_desc = (scene or {}).get("desc") or ""
         self.add_item(OutfitSelect(uid, state, locks=self.locks, nsfw=nsfw))
-        if resolve_state(state).get("source") == "inline":
+        if self.scene_desc or resolve_state(state).get("source") == "inline":
             b = discord.ui.Button(label="Lưu preset", emoji="💾", style=discord.ButtonStyle.success, row=2)
             b.callback = self._save_temp
             self.add_item(b)
@@ -1217,9 +1240,10 @@ class OutfitView(discord.ui.View):
         if getattr(it, "channel", None) is not None:
             reset_scene_outfit(it.channel.id)
         await reset_nsfw_for_sfw(self.uid, self.nsfw)
-        s = await get_state(self.uid); locks = await preset_lock_map(self.uid); v = OutfitView(self.uid, s, back_view=self.back_view, locks=locks, nsfw=self.nsfw); v.message = it.message
+        channel_id = getattr(getattr(it, "channel", None), "id", None)
+        s = await get_state(self.uid); locks = await preset_lock_map(self.uid); v = OutfitView(self.uid, s, back_view=self.back_view, locks=locks, nsfw=self.nsfw, channel_id=channel_id); v.message = it.message
         bond = float(affection.get_bond(int(self.uid)) or 0)
-        await it.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(self.uid), locks, bond), view=v)
+        await it.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(self.uid), locks, bond, channel_id=channel_id), view=v)
     async def _back_to_config(self, it):
         if self.back_view is None: return
         if not await _owner_ok(it, self.uid): return
@@ -1228,6 +1252,9 @@ class OutfitView(discord.ui.View):
         if await _owner_ok(it, self.uid): await it.response.send_modal(AddOutfitModal(self))
     async def _save_temp(self, it):
         if not await _owner_ok(it, self.uid): return
+        if self.scene_desc:
+            await it.response.send_modal(SaveTempOutfitModal(self, self.scene_desc, "Theo cảnh"))
+            return
         c = resolve_state(await get_state(self.uid))
         if c.get("source") != "inline":
             await it.response.send_message("Hiện không phải đồ tạm để lưu.", ephemeral=True); return
@@ -1270,18 +1297,18 @@ async def send_panel(message):
     uid = message.author.id
     nsfw = _channel_nsfw(message.channel)
     await reset_nsfw_for_sfw(uid, nsfw)
-    s = await get_state(uid); locks = await preset_lock_map(uid); v = OutfitView(uid, s, locks=locks, nsfw=nsfw)
+    s = await get_state(uid); locks = await preset_lock_map(uid); v = OutfitView(uid, s, locks=locks, nsfw=nsfw, channel_id=message.channel.id)
     bond = float(affection.get_bond(int(uid)) or 0)
-    v.message = await message.channel.send(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond), view=v)
+    v.message = await message.channel.send(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond, channel_id=message.channel.id), view=v)
 
 async def open_panel(interaction, uid, back_view=None):
     nsfw = _channel_nsfw(getattr(interaction, "channel", None))
     await reset_nsfw_for_sfw(uid, nsfw)
     s = await get_state(uid); locks = await preset_lock_map(uid)
-    v = OutfitView(uid, s, back_view=back_view, locks=locks, nsfw=nsfw)
+    v = OutfitView(uid, s, back_view=back_view, locks=locks, nsfw=nsfw, channel_id=getattr(getattr(interaction, "channel", None), "id", None))
     v.message = interaction.message
     bond = float(affection.get_bond(int(uid)) or 0)
-    await interaction.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond), view=v)
+    await interaction.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond, channel_id=getattr(getattr(interaction, "channel", None), "id", None)), view=v)
     return v
 
 async def handle(message, arg):
@@ -1293,12 +1320,23 @@ async def handle(message, arg):
     if low == "ai" or low.startswith("ai "):
         await start_ai_draft(message, arg[3:].strip())
         return
-    if low == "reset": await reset(uid); await message.channel.send("Đã quay lại đồng phục Abydos mặc định."); return
+    if low == "reset":
+        await reset(uid)
+        default = PRESETS[DEFAULT_KEY]
+        await message.channel.send(_outfit_status(default["name"], default["desc"], "Đã quay lại"))
+        return
     if low.startswith("set "): await message.channel.send(await quick_set(uid, arg[4:])); return
     key = find_preset(arg)
     if key:
-        err, name = await set_preset(uid, key, nsfw=nsfw); await message.channel.send(err or f"Đã đổi sang **{name}**."); return
+        err, name = await set_preset(uid, key, nsfw=nsfw)
+        if err:
+            await message.channel.send(err); return
+        c = await get_current(uid)
+        await message.channel.send(_outfit_status(name, c["desc"])); return
     item = find_custom(await get_state(uid), arg)
     if item:
-        err = await set_custom(uid, item["id"]); await message.channel.send(err or f"Đã đổi sang **{item['name']}**."); return
+        err = await set_custom(uid, item["id"])
+        if err:
+            await message.channel.send(err); return
+        await message.channel.send(_outfit_status(item["name"], item["desc"])); return
     await message.channel.send("Không rõ preset. Dùng '!outfit' để mở tủ đồ, hoặc '!outfit set <mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu/chất liệu, lót>' để mặc đồ tự chọn.")
