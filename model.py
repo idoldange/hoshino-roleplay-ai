@@ -670,7 +670,8 @@ async def call_model(
             )
             scene_outfit_tagged_any = scene_outfit_tagged_any or _scene_tagged
             if _scene_tagged:
-                action_markers.append("-# 🖤 Đã cập nhật trang phục theo cảnh.")
+                _scene_status = outfits.scene_outfit_status(channel.id)
+                action_markers.append("-# 👗 " + _scene_status.replace("\n", "\n-# "))
 
             if not tool_call_chunks:
                 # Không có tool call -> đây là câu trả lời cuối cùng của vòng lặp.
@@ -975,7 +976,7 @@ async def call_model(
                         )
                 if result.startswith("Đã "):
                     if tc.function.name == "set_outfit":
-                        action_markers.append(f"-# 🖤 {result}")
+                        action_markers.append("-# 👗 " + result.replace("\n", "\n-# "))
                     elif tc.function.name == "scene_set":
                         action_markers.append(f"-# 🎬 {result.splitlines()[0]}")
                     elif tc.function.name == "scene_reset":

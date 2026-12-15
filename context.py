@@ -90,6 +90,7 @@ _HIDDEN_RESPONSE_PREFIXES = (
     "✅ Đã đổi:",
     "Chưa có model nào được cấu hình.",
     "-# 🖤 ",
+    "-# 👗 ",
     "-# 🎬 ",
 )
 
