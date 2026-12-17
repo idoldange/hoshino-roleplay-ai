@@ -574,12 +574,11 @@ def scene_outfit_status(channel_id, verb="Đã cập nhật trang phục theo c�
     full_desc = sanitize(item.get("desc"), 900)
     if not full_desc:
         return verb + "."
+    desc = _status_desc(full_desc)
     name = sanitize(item.get("name"), 70)
     if not name:
-        name = re.split(r"[.,;" + chr(10) + "]", full_desc, maxsplit=1)[0].strip()
-    if len(name) > 70:
-        name = name[:69].rstrip() + "…"
-    return f"{verb}: **{name or 'Theo cảnh'}**" + chr(10) + "👗 " + _status_desc(full_desc)
+        return desc
+    return f"{verb}: **{name}**" + chr(10) + "👗 " + desc
 
 
 def _short_desc(text, limit=3500):
