@@ -526,7 +526,7 @@ class Database:
             async with db.execute(sql, tuple(params)) as cur:
                 return await cur.fetchone()
 
-    async def add_global_history(self, user_id: int, role: str, content: str, channel_id: int = None, channel_name: str = None, guild_id: int = None, guild_name: str = None, keep: int = 60):
+    async def add_global_history(self, user_id: int, role: str, content: str, channel_id: int = None, channel_name: str = None, guild_id: int = None, guild_name: str = None, keep: int = 2000):
         if not content or not content.strip():
             return
         now = datetime.now(timezone.utc).isoformat()

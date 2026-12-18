@@ -108,7 +108,7 @@ DB_PATH = _database_path("database/hoshino_bot.db")
 HISTORY_LIMIT = 20
 # Số tin thô tối đa quét gần nhất để lấy đủ số lượt trên.
 HISTORY_SCAN_LIMIT = 100
-GLOBAL_HISTORY_KEEP = 60
+GLOBAL_HISTORY_KEEP = 2000
 GLOBAL_HISTORY_LIMIT = 30
 
 # Intimacy stats: một scene giữ nguyên hành vi cho tới khi idle quá lâu.
