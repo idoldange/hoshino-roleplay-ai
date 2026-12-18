@@ -78,6 +78,11 @@ def _command_line(spec):
     return f"• `{config.BOT_PREFIX} {spec.usage}` — {spec.description}"
 
 
+def _bot_mention(bot_name):
+    user = getattr(bot, "user", None)
+    return getattr(user, "mention", None) or f"@{bot_name}"
+
+
 def _help_pages(bot_name):
     groups = {category: [] for category in HELP_CATEGORY_ORDER}
     for spec in COMMANDS:
@@ -85,7 +90,7 @@ def _help_pages(bot_name):
     for specs in groups.values():
         specs.sort(key=lambda spec: spec.order)
     overview = (
-        f"**Cách gọi {bot_name}:** `{config.BOT_PREFIX} <nội dung>`\n\n"
+        f"**Cách gọi {bot_name}:** ping {_bot_mention(bot_name)} rồi nhắn nội dung.\n\n"
         "Bấm nút bên dưới để xem hướng dẫn.\n"
         f"💬 **Nói chuyện** — {len(groups.get('chat', []))} lệnh\n"
         f"🧠 **Ký ức** — {len(groups.get('memory', []))} lệnh\n"
