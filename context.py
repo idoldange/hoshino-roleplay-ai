@@ -509,8 +509,12 @@ async def build_messages_from_channel(
                     pass
         if too_long:
             dynamic_parts.append(
-                "[Chat đã dài] Tóm lại chủ đề và chào tạm biệt nếu đã hết chuyện; "
-                "không mở chủ đề mới."
+                "[Chat bot đã quá dài - BẮT BUỘC KHÉP LẠI] Cuộc trò chuyện với bot khác "
+                "đã kéo dài quá lâu. Lượt này hãy chủ động kết thúc: tóm tắt ngắn gọn và "
+                "nói lời tạm biệt/kết thúc tự nhiên; KHÔNG mở hành động, chủ đề hay lời mời mới, "
+                "KHÔNG hứa hẹn tiếp diễn. Luật này được ưu tiên hơn quy tắc 'mỗi lượt phải tiến 1 bước' "
+                "và 'phải có thoại'. Nếu đối phương đã nói lời kết thúc/tạm biệt, chỉ xuất đúng "
+                "`<!-- ignore -->`, không gửi thêm gì."
             )
     dynamic_parts.append(build_context_info(channel, current_author, bot_streak, is_sensei=is_sensei, user_gender=user_gender))
     if tool_block:

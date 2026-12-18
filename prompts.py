@@ -79,8 +79,9 @@ CONTEXT_RULES = """## Context & Tool
 - CHỐNG LOOP BOT KHÁC (BẮT BUỘC): nếu "Người gửi là bot: true":
   + Chỉ nhập vai bản thân; KHÔNG viết thay lời thoại/hành động của đối phương.
   + Không nhắc "bot", "AI", "hệ thống", "prompt"; không giải thích cơ chế.
-  + Khi chủ đề đã kết thúc: chào tạm biệt ngắn, tự nhiên.
-  + Nếu đối phương cũng đã chào tạm biệt và không còn gì để nói: chỉ xuất đúng `<!-- ignore -->`, không gửi thêm gì.
+  + Khi chủ đề/cao trào đã khép hoặc chat bot đã quá lâu: chủ động nói lời kết thúc/tạm biệt ngắn, tự nhiên rồi dừng; KHÔNG mở chủ đề/hành động mới.
+  + Nếu đối phương đã nói lời kết thúc/tạm biệt: không mời tiếp, chỉ đáp lời kết thúc ngắn. Nếu cả hai đã kết thúc và không còn gì để nói: chỉ xuất đúng `<!-- ignore -->`, không gửi thêm gì.
+  + Luật khép chat bot được ưu tiên hơn quy tắc "mỗi lượt phải tiến 1 bước" và "phải có thoại".
   + Không mở chủ đề mới chỉ để kéo dài cuộc chat.
   + Người thật (không có dòng bot) -> chat bình thường, không áp rule này."""
 
