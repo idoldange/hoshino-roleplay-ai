@@ -1,3 +1,4 @@
+import ast
 import io
 import json
 import re
@@ -25,6 +26,176 @@ import endpoint_profiles
 IGNORE_REPLY = "<!-- ignore -->"
 TOOL_EVENT_NAMES = {"set_outfit", "scene_set", "scene_reset", "update_memory", "set_action_style"}
 _ALLOWED_MENTIONS = discord.AllowedMentions(users=True, roles=False, everyone=False)
+
+_TEXTUAL_TOOL_ALIASES = {
+    "set_scene": "scene_set",
+    "scene_set": "scene_set",
+    "change_scene": "scene_set",
+    "set_outfit": "set_outfit",
+    "scene_reset": "scene_reset",
+    "reset_scene": "scene_reset",
+}
+_TEXTUAL_TOOL_START_RE = re.compile(
+    r"(?m)^[ \t]*(?:functions\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(",
+    re.IGNORECASE,
+)
+_TEXTUAL_TOOL_LINE_RE = re.compile(
+    r"^[ \t]*(?:functions\.)?(?:set_scene|scene_set|change_scene|set_outfit|scene_reset|reset_scene)\s*\(",
+    re.IGNORECASE,
+)
+
+
+def _textual_arg_value(node):
+    try:
+        return ast.literal_eval(node)
+    except (TypeError, ValueError, SyntaxError):
+        if isinstance(node, ast.Name):
+            return node.id
+        raise
+
+
+def _normalize_textual_tool_args(name, args):
+    args = dict(args or {})
+    if name == "scene_set":
+        mode = str(args.get("mode") or "").strip().lower()
+        preset = args.get("preset") or args.get("scene") or args.get("key")
+        desc = args.get("description") or args.get("desc")
+        if preset:
+            args["preset"] = str(preset).strip()
+        if desc and not args.get("description"):
+            args["description"] = str(desc)
+        if mode == "temp":
+            args["mode"] = "temp"
+        elif preset:
+            args["mode"] = "preset"
+        elif mode and mode not in {"preset", "temp"}:
+            args["mode"] = "preset"
+            args["preset"] = mode
+        elif not mode:
+            args["mode"] = "preset" if preset else "temp" if desc else ""
+    elif name == "set_outfit":
+        if not args.get("outfit"):
+            for key in ("preset", "key", "value"):
+                if args.get(key):
+                    args["outfit"] = str(args[key]).strip()
+                    break
+    return args
+
+
+def _extract_one_textual_tool_call(text):
+    matches = list(_TEXTUAL_TOOL_START_RE.finditer(text or ""))
+    for match in reversed(matches):
+        raw_name = (match.group(1) or "").lower()
+        name = _TEXTUAL_TOOL_ALIASES.get(raw_name)
+        if not name:
+            continue
+        start = match.start()
+        prefix = text[:start]
+        if prefix.endswith("\n"):
+            prev_end = len(prefix) - 1
+            prev_start = prefix.rfind("\n", 0, prev_end) + 1
+            if prefix[prev_start:prev_end].strip().startswith("```"):
+                start = prev_start
+        suffix = text[start:].strip()
+        if suffix.startswith("```") and suffix.endswith("```"):
+            first_nl = suffix.find("\n")
+            if first_nl < 0:
+                suffix = suffix[3:-3].strip()
+            else:
+                suffix = suffix[first_nl + 1:-3].strip()
+        elif suffix.startswith("`") and suffix.endswith("`"):
+            suffix = suffix[1:-1].strip()
+        elif suffix.endswith("```"):
+            suffix = suffix[:-3].strip()
+        suffix = suffix.rstrip(" ;")
+        try:
+            node = ast.parse(suffix, mode="eval").body
+        except SyntaxError:
+            continue
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name):
+            func_name = node.func.id.lower()
+        elif isinstance(node.func, ast.Attribute):
+            func_name = node.func.attr.lower()
+        else:
+            continue
+        if _TEXTUAL_TOOL_ALIASES.get(func_name) != name:
+            continue
+        args = {}
+        ok = True
+        for kw in node.keywords:
+            if kw.arg is None:
+                ok = False
+                break
+            try:
+                args[kw.arg] = _textual_arg_value(kw.value)
+            except (TypeError, ValueError, SyntaxError):
+                ok = False
+                break
+        if not ok:
+            continue
+        if node.args:
+            try:
+                vals = [_textual_arg_value(arg) for arg in node.args]
+            except (TypeError, ValueError, SyntaxError):
+                continue
+            if name == "scene_set" and len(vals) == 1:
+                args.setdefault("preset", vals[0])
+            elif name == "set_outfit" and len(vals) == 1:
+                args.setdefault("outfit", vals[0])
+            else:
+                continue
+        args = _normalize_textual_tool_args(name, args)
+        return text[:start].rstrip(), (name, args)
+    return text, None
+
+
+def _extract_textual_tool_calls(text):
+    calls = []
+    cleaned = text or ""
+    while True:
+        cleaned, call = _extract_one_textual_tool_call(cleaned)
+        if call is None:
+            break
+        calls.append(call)
+    calls.reverse()
+    return cleaned, calls
+
+
+async def _run_textual_tool_calls(calls, author, channel, nsfw, action_markers):
+    for name, args in calls:
+        arg_text = json.dumps(args, ensure_ascii=False)
+        guild_id = channel.guild.id if getattr(channel, "guild", None) else None
+        logger.info(
+            "Thực thi textual tool call: %s %s (author=%s channel=%s)",
+            name, arg_text, author.id, channel.id,
+        )
+        try:
+            result = await execute_tool_call(
+                name, args, author.id, channel_id=channel.id, guild_id=guild_id, nsfw=nsfw
+            )
+            if name in TOOL_EVENT_NAMES:
+                try:
+                    await db.add_tool_event(
+                        author.id, name, arg_text, result,
+                        channel_id=channel.id, guild_id=guild_id,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Không lưu được textual tool event %s cho user=%s", name, author.id
+                    )
+            if result.startswith("Đã "):
+                if name == "set_outfit":
+                    action_markers.append("-# 👗 " + result.replace("\n", "\n-# "))
+                elif name == "scene_set":
+                    action_markers.append(f"-# 🎬 {result.splitlines()[0]}")
+                elif name == "scene_reset":
+                    action_markers.append(f"-# 🎬 {result}")
+        except Exception:
+            logger.exception(
+                "Không thực thi được textual tool call %s cho user=%s", name, author.id
+            )
 
 
 def _speaker_prefix_re():
@@ -369,6 +540,9 @@ async def _flush_lines(channel, buf: str, send_state: dict) -> tuple[str, bool]:
             send_state["code_lines"] = [line]
             continue
         if line.strip() and line.strip() != IGNORE_REPLY:
+            if _TEXTUAL_TOOL_LINE_RE.match(line):
+                send_state.setdefault("held_tool_lines", []).append(line)
+                continue
             send_state.setdefault("sent_lines", []).append(line.strip())
             for part in split_message(line, 1900):
                 if not await _send_part(channel, part, send_state):
@@ -674,6 +848,14 @@ async def call_model(
                 action_markers.append("-# 👗 " + _scene_status.replace("\n", "\n-# "))
 
             if not tool_call_chunks:
+                # Một số model đôi khi viết tool call dạng chữ ở cuối reply
+                # thay vì gửi tool_calls thật. Tách, thực thi, rồi bỏ khỏi nội dung.
+                clean_content, _textual_calls = _extract_textual_tool_calls(clean_content)
+                if _textual_calls:
+                    line_buf, _ = _extract_textual_tool_calls(line_buf)
+                    await _run_textual_tool_calls(
+                        _textual_calls, author, channel, nsfw, action_markers
+                    )
                 # Không có tool call -> đây là câu trả lời cuối cùng của vòng lặp.
                 _stats = {}
                 final_reply = affection.parse_and_apply_mood_tag(
