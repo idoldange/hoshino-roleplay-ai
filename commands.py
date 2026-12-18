@@ -1843,7 +1843,9 @@ def _countdown(days: int | None) -> str:
     return "hôm nay" if days == 0 else f"còn {days} ngày"
 
 
-async def _milestones_embed(user_id: int, include_nsfw: bool = False) -> discord.Embed:
+async def _milestones_embed(
+    user_id: int, include_nsfw: bool = False, target_name: str | None = None
+) -> discord.Embed:
     await memories.ensure_milestones(user_id, bond=affection.get_bond(user_id))
     all_rows = await memories.get_milestones(user_id, limit=24)
     rows = [
@@ -1889,7 +1891,7 @@ async def _milestones_embed(user_id: int, include_nsfw: bool = False) -> discord
         lines.append("*Một số cột mốc riêng tư được ẩn.*")
 
     embed = discord.Embed(
-        title="🏅 Cột mốc của hai người",
+        title=f"🏅 Cột mốc của {target_name}" if target_name else "🏅 Cột mốc của hai người",
         description="\n".join(lines)[:3500],
         colour=discord.Colour.from_rgb(244, 143, 177),
     )
@@ -2002,6 +2004,23 @@ class IntimacyStatsView(discord.ui.View):
         await interaction.response.edit_message(
             embed=await _intimacy_last_embed(self.user_id), view=self
         )
+
+
+def _command_view_target(message, lowered):
+    """Chọn người được xem: mặc định chính mình, hoặc @user sau lệnh."""
+    parts = lowered.split(None, 1)
+    arg = parts[1].strip() if len(parts) > 1 else ""
+    mentions = list(getattr(message, "mentions", None) or [])
+    if len(mentions) > 1:
+        return None, "Chỉ tag tối đa 1 người thôi nha."
+    if mentions:
+        return mentions[0], None
+    if arg:
+        return None, (
+            f"Chỉ xem cho chính mình hoặc tag @user, ví dụ: "
+            f"{config.BOT_PREFIX} {parts[0]} @user."
+        )
+    return message.author, None
 
 
 async def handle_command(message: discord.Message, user_text: str) -> bool:
@@ -2328,13 +2347,24 @@ async def cmd_stats(message, user_text, lowered):
         return True
     return False
 
-@command("milestones", category="memory", usage="milestones", aliases=('milestone',), order=20)
+@command("milestones", category="memory", usage="milestones [@user]", aliases=('milestone',), has_args=True, order=20)
 async def cmd_milestones(message, user_text, lowered):
-    """Xem các cột mốc."""
-    if lowered in ("milestones", "milestone"):
+    """Xem các cột mốc của mình hoặc của @user."""
+    first = lowered.split(None, 1)[0] if lowered else ""
+    if first in ("milestones", "milestone"):
+        target, error = _command_view_target(message, lowered)
+        if error:
+            await message.channel.send(error)
+            return True
         include_nsfw = message.guild is None or bool(getattr(message.channel, "nsfw", False))
+        viewing_other = target.id != message.author.id
+        target_name = None
+        if viewing_other:
+            target_name = getattr(target, "display_name", None) or getattr(target, "name", str(target.id))
         await message.channel.send(
-            embed=await _milestones_embed(message.author.id, include_nsfw=include_nsfw)
+            embed=await _milestones_embed(
+                target.id, include_nsfw=include_nsfw, target_name=target_name
+            )
         )
         return True
     return False
@@ -2383,19 +2413,24 @@ async def cmd_birthday(message, user_text, lowered):
         return True
     return False
 
-@command("affection", category="relationship", usage="affection", aliases=('bond',), order=24)
+@command("affection", category="relationship", usage="affection [@user]", aliases=('bond',), has_args=True, order=24)
 async def cmd_affection(message, user_text, lowered):
-    """Xem Bond, Lust và cảm xúc."""
-    if lowered in ("affection", "bond"):
+    """Xem Bond, Lust và cảm xúc của mình hoặc của @user."""
+    first = lowered.split(None, 1)[0] if lowered else ""
+    if first in ("affection", "bond"):
+        target, error = _command_view_target(message, lowered)
+        if error:
+            await message.channel.send(error)
+            return True
         is_dm = message.guild is None or bool(getattr(message.channel, "nsfw", False))
-        d = affection.describe_mood(message.author.id, is_dm=is_dm)
-        bond = affection.get_bond(message.author.id)
-        bond_rank = affection.get_rank(message.author.id)
-        arousal = await affection.get_arousal(message.author.id)
-        lust_level = await affection.get_lust_level(message.author.id)
+        d = affection.describe_mood(target.id, is_dm=is_dm)
+        bond = affection.get_bond(target.id)
+        bond_rank = affection.get_rank(target.id)
+        arousal = await affection.get_arousal(target.id)
+        lust_level = await affection.get_lust_level(target.id)
         lust_name = affection.get_lust_label(lust_level)
-        exp = await affection.get_experience(message.author.id)
-        display = await _settings_state(message.author.id)
+        exp = await affection.get_experience(target.id)
+        display = await _settings_state(target.id)
         show_nsfw = display["nsfw_master"]
         show_lust_level = show_nsfw and display["show_lust_level"]
         show_lust_bar = show_nsfw and display["lust_bar"]
@@ -2410,9 +2445,13 @@ async def cmd_affection(message, user_text, lowered):
             mood_block = f"- {d['desc']}\n- *{blend}*"
         else:
             mood_block = f"- *{blend}*"
-        parts = [
-            f"🌸 **Cảm xúc** — {mood_label} ({d['valence']:+.1f})\n{mood_block}",
-        ]
+        parts = []
+        if target.id != message.author.id:
+            target_name = getattr(target, "display_name", None) or getattr(target, "name", str(target.id))
+            parts.append(f"👤 **Đang xem chỉ số của {target_name}**")
+        parts.append(
+            f"🌸 **Cảm xúc** — {mood_label} ({d['valence']:+.1f})\n{mood_block}"
+        )
         if d.get("why"):
             seen, why_lines = set(), []
             for w in d["why"]:
@@ -2424,7 +2463,7 @@ async def cmd_affection(message, user_text, lowered):
                 why_lines.append("- " + line)
             parts.append("☕ **Lý do:**\n" + "\n".join(why_lines))
         parts.append(f"💕 **Bond** — {bond_bar} {bond:.1f}/100\n- {bond_rank}")
-        if await affection.is_speedrun(message.author.id):
+        if await affection.is_speedrun(target.id):
             parts.append(
                 f"⚡ **Speedrun mode: ON** — 18+ mở ngay, Bond tăng nhanh, "
                 f"Lust tối thiểu lv{int(config.SPEEDRUN_LUST_FLOOR)}."
@@ -2436,7 +2475,7 @@ async def cmd_affection(message, user_text, lowered):
         from affection import mood as mood_mod, relation
         if mood_mod.is_sleeping():
             parts.append("😴 Đang ngủ")
-        rel_axes = relation.levels(message.author.id)
+        rel_axes = relation.levels(target.id)
         if rel_axes:
             parts.append("↔️ **Quan hệ:** " + ", ".join(
                 f"{_REL_AXIS_VI.get(a, a)} {_REL_WORD_VI.get(w, w)}" for a, w in rel_axes))
@@ -2444,7 +2483,7 @@ async def cmd_affection(message, user_text, lowered):
             parts.append(f"🔥 **Lust nền** — lv{lust_level}/{int(config.LUST_MAX_LEVEL)} · {lust_name}")
         if is_dm:
             if show_lust_bar:
-                _lewd = await affection.get_lewd(message.author.id)
+                _lewd = await affection.get_lewd(target.id)
                 _max_lv = int(config.LUST_MAX_LEVEL)
                 if lust_level >= _max_lv:
                     _need = float(config.lust_level_need(_max_lv))
@@ -2463,7 +2502,7 @@ async def cmd_affection(message, user_text, lowered):
         if exp > 0:
             exp_label, exp_desc = experience_mgr.get_experience_label(exp)
             parts.append(f"✨ **Kỷ niệm vặt** — {exp:.1f} · {exp_label}: {exp_desc}")
-        rel = special.embed_line(message.author.id)
+        rel = special.embed_line(target.id)
         if rel:
             parts.append(f"💞 **Quan hệ đặc biệt** — {rel.strip()}")
         await message.channel.send("\n".join(parts))
