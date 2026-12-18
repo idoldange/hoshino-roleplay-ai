@@ -13,7 +13,7 @@ import scenes
 import identity as identity_mod
 import endpoint_profiles
 import model_settings
-from client import db
+from client import bot, db
 from logger import logger
 from affection import affection
 
@@ -126,8 +126,11 @@ def _help_embed(page, bot_name):
 
 
 def _bot_display_name(message):
-    guild_me = getattr(message.guild, "me", None) if message.guild else None
-    user = getattr(message.client, "user", None)
+    guild = getattr(message, "guild", None)
+    guild_me = getattr(guild, "me", None) if guild else None
+    user = getattr(bot, "user", None)
+    if user is None:
+        user = getattr(getattr(message, "client", None), "user", None)
     for candidate in (
         getattr(guild_me, "display_name", None),
         getattr(user, "display_name", None),
