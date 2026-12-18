@@ -304,22 +304,15 @@ async def build_messages_from_channel(
             recent_intimacy = {}
 
     raw_memory = await db.get_memory(current_author.id)
-    sensei_confirmed = sensei_status.parse(raw_memory)
     user_gender = gender_memory.parse(raw_memory)
-    user_memory = sensei_status.strip(raw_memory)
     user_identity = await db.get_identity(current_author.id)
     student_info = await lookup_ba_student(current_author.display_name)
-    student_by_name = (
-        bool(student_info)
-        and sensei_confirmed is not True
-    )
-    student_markers = ("học sinh", "hoc sinh", "sinh viên", "sinh vien", "đàn em", "dan em")
-    student_text = ((user_memory or "") + " " + (user_identity or "")).lower()
-    student_marker_present = any(marker in student_text for marker in student_markers)
-    is_sensei = (
-        sensei_confirmed is not False
-        and (sensei_confirmed is True or (not student_by_name and not student_marker_present))
-    )
+    profile = sensei_status.classify(raw_memory, user_identity, student_info)
+    sensei_confirmed = profile["confirmed"]
+    user_memory = profile["memory"]
+    student_by_name = profile["student_by_name"]
+    student_marker_present = profile["student_marker_present"]
+    is_sensei = profile["is_sensei"]
     daily_rows = await db.get_daily_summary_context(current_author.id, keep_latest=3)
     daily_summary = "\n".join(
         projected for row in daily_rows
@@ -432,6 +425,8 @@ async def build_messages_from_channel(
                 current_author.id,
                 bond=(affection_context or {}).get("bond_value"),
                 nsfw=enable_nsfw,
+                is_sensei=is_sensei,
+                display_name=current_author.display_name,
             )
             if milestone_line:
                 dynamic_parts.append(milestone_line)
@@ -439,7 +434,9 @@ async def build_messages_from_channel(
             logger.exception("Không tạo được milestone prompt cho user=%s", current_author.id)
     if not getattr(current_author, "bot", False):
         try:
-            afterglow_line = await memories.afterglow_prompt_line(current_author.id)
+            afterglow_line = await memories.afterglow_prompt_line(
+                current_author.id, is_sensei=is_sensei, display_name=current_author.display_name
+            )
             if afterglow_line:
                 dynamic_parts.append(afterglow_line)
         except Exception:

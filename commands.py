@@ -3,9 +3,11 @@ import re
 
 import discord
 
+import ba_students
 import config
 import gender_memory
 import gifts
+import sensei_status
 import intimacy
 import memories
 import outfits
@@ -1745,7 +1747,9 @@ def _intimacy_event_label(row: dict | None) -> str:
     return intimacy.ACT_LABELS.get(act, act)
 
 
-async def _intimacy_stats_embed(user_id: int) -> discord.Embed:
+async def _intimacy_stats_embed(
+    user_id: int, target_name: str | None = None
+) -> discord.Embed:
     stats = await db.get_intimacy_stats(user_id)
     acts = stats.get("acts") or {}
     cums = stats.get("cums") or {}
@@ -1772,18 +1776,27 @@ async def _intimacy_stats_embed(user_id: int) -> discord.Embed:
             f"🕒 Gần nhất: {_intimacy_event_label(last)} · {_intimacy_time(last.get('created_at'))}"
         )
     embed = discord.Embed(
-        title="💞 Thống kê thân mật",
+        title=(
+            f"💞 Thống kê thân mật của {target_name}"
+            if target_name else "💞 Thống kê thân mật"
+        ),
         description="\n".join(lines),
         colour=discord.Colour.from_rgb(244, 143, 177),
     )
     return embed
 
 
-async def _intimacy_summary_embed(user_id: int) -> discord.Embed:
+async def _intimacy_summary_embed(
+    user_id: int, target_name: str | None = None
+) -> discord.Embed:
     row = await db.get_latest_daily_summary(user_id)
+    summary_title = (
+        f"📝 Tóm tắt gần đây của {target_name}"
+        if target_name else "📝 Tóm tắt gần đây"
+    )
     if not row:
         return discord.Embed(
-            title="📝 Tóm tắt gần đây",
+            title=summary_title,
             description="*Chưa có tóm tắt nào.*",
             colour=discord.Colour.from_rgb(149, 117, 205),
         )
@@ -1811,7 +1824,7 @@ async def _intimacy_summary_embed(user_id: int) -> discord.Embed:
             lines.append(f"**{label}:** " + " · ".join(shown))
     description = "\n".join(lines)[:900] or "*Chưa có nội dung tóm tắt.*"
     embed = discord.Embed(
-        title="📝 Tóm tắt gần đây",
+        title=summary_title,
         description=description,
         colour=discord.Colour.from_rgb(149, 117, 205),
     )
@@ -1819,7 +1832,9 @@ async def _intimacy_summary_embed(user_id: int) -> discord.Embed:
     return embed
 
 
-async def _intimacy_last_embed(user_id: int) -> discord.Embed:
+async def _intimacy_last_embed(
+    user_id: int, target_name: str | None = None
+) -> discord.Embed:
     events = await db.get_recent_intimacy_events(user_id, limit=8, kind=None)
     if not events:
         description = "*Chưa có hoạt động nào.*"
@@ -1829,7 +1844,10 @@ async def _intimacy_last_embed(user_id: int) -> discord.Embed:
             for row in events
         )
     embed = discord.Embed(
-        title="🕒 Hoạt động gần đây",
+        title=(
+            f"🕒 Hoạt động gần đây của {target_name}"
+            if target_name else "🕒 Hoạt động gần đây"
+        ),
         description=description,
         colour=discord.Colour.from_rgb(255, 183, 77),
     )
@@ -1843,8 +1861,29 @@ def _countdown(days: int | None) -> str:
     return "hôm nay" if days == 0 else f"còn {days} ngày"
 
 
+async def _view_sensei_status(user_id: int, display_name: str | None) -> bool:
+    try:
+        raw_memory = await db.get_memory(user_id)
+        user_identity = await db.get_identity(user_id) or ""
+        student_info = None
+        if display_name:
+            try:
+                student_info = await ba_students.lookup_ba_student(display_name)
+            except Exception:
+                logger.exception("Không tra được học sinh BA cho %s", display_name)
+        profile = sensei_status.classify(raw_memory, user_identity, student_info)
+        return bool(profile["is_sensei"])
+    except Exception:
+        logger.exception("Không phân loại được Sensei cho user=%s", user_id)
+        return True
+
+
 async def _milestones_embed(
-    user_id: int, include_nsfw: bool = False, target_name: str | None = None
+    user_id: int,
+    include_nsfw: bool = False,
+    target_name: str | None = None,
+    display_name: str | None = None,
+    is_sensei: bool | None = None,
 ) -> discord.Embed:
     await memories.ensure_milestones(user_id, bond=affection.get_bond(user_id))
     all_rows = await memories.get_milestones(user_id, limit=24)
@@ -1854,13 +1893,19 @@ async def _milestones_embed(
     ]
     hidden = len(rows) < len(all_rows)
     rows = rows[:8]
+    if display_name is None:
+        display_name = target_name or ""
+    who = " ".join(str(display_name or "").split()).strip() or "người ấy"
+    if is_sensei is None:
+        is_sensei = await _view_sensei_status(user_id, display_name)
     upcoming = await memories.upcoming_dates(user_id)
     lines = [f"💞 Bên nhau: **{upcoming['days_together']} ngày**"]
 
     birthday = upcoming.get("birthday")
     if birthday:
+        birthday_label = "Sensei" if is_sensei else who
         lines.append(
-            f"🎂 Sinh nhật Sensei: **{birthday['day']:02d}/{birthday['month']:02d}** — "
+            f"🎂 Sinh nhật {birthday_label}: **{birthday['day']:02d}/{birthday['month']:02d}** — "
             f"{_countdown(birthday['days_left'])}"
         )
     else:
@@ -1878,9 +1923,12 @@ async def _milestones_embed(
         lines.append("")
         lines.append("**Đã ghi nhận:**")
         for row in rows:
-            title = str(row.get("title") or "?").strip()
+            local_title, local_detail = memories.localize_milestone_event(
+                row, display_name=display_name, is_sensei=is_sensei
+            )
+            title = local_title.strip() or "?"
             if row.get("event_key") == "first_special":
-                detail = str(row.get("detail") or "").strip()
+                detail = local_detail.strip()
                 if detail and detail != title:
                     title = f"{title} — {detail}"
             lines.append(f"• {_intimacy_time(row.get('created_at'))} — {title}")
@@ -1975,12 +2023,16 @@ async def _birthday_embed(user_id: int) -> discord.Embed:
 
 
 class IntimacyStatsView(discord.ui.View):
-    def __init__(self, user_id: int):
+    def __init__(
+        self, user_id: int, owner_id: int | None = None, target_name: str | None = None
+    ):
         super().__init__(timeout=300)
         self.user_id = user_id
+        self.owner_id = int(user_id if owner_id is None else owner_id)
+        self.target_name = target_name
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.user_id:
+        if interaction.user.id != self.owner_id:
             await interaction.response.send_message(
                 "Uhe~ mấy số này của người khác mà...", ephemeral=True
             )
@@ -1990,19 +2042,22 @@ class IntimacyStatsView(discord.ui.View):
     @discord.ui.button(label="📊 Số liệu", style=discord.ButtonStyle.primary)
     async def stats_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.edit_message(
-            embed=await _intimacy_stats_embed(self.user_id), view=self
+            embed=await _intimacy_stats_embed(self.user_id, target_name=self.target_name),
+            view=self,
         )
 
     @discord.ui.button(label="📝 Tóm tắt", style=discord.ButtonStyle.secondary)
     async def summary_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.edit_message(
-            embed=await _intimacy_summary_embed(self.user_id), view=self
+            embed=await _intimacy_summary_embed(self.user_id, target_name=self.target_name),
+            view=self,
         )
 
     @discord.ui.button(label="🕒 Lần cuối", style=discord.ButtonStyle.secondary)
     async def last_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.edit_message(
-            embed=await _intimacy_last_embed(self.user_id), view=self
+            embed=await _intimacy_last_embed(self.user_id, target_name=self.target_name),
+            view=self,
         )
 
 
@@ -2336,13 +2391,26 @@ async def cmd_mood(message, user_text, lowered):
         return True
     return False
 
-@command("stats", category="relationship", usage="stats", order=19)
+@command("stats", category="relationship", usage="stats [@user]", aliases=('stat',), has_args=True, order=19)
 async def cmd_stats(message, user_text, lowered):
-    """Xem thống kê thân mật."""
-    if lowered == "stats":
+    """Xem thống kê thân mật của mình hoặc của @user."""
+    first = lowered.split(None, 1)[0] if lowered else ""
+    if first in ("stats", "stat"):
+        target, error = _command_view_target(message, lowered)
+        if error:
+            await message.channel.send(error)
+            return True
+        viewing_other = target.id != message.author.id
+        display_name = (
+            getattr(target, "display_name", None)
+            or getattr(target, "name", str(target.id))
+        )
+        target_name = display_name if viewing_other else None
         await message.channel.send(
-            embed=await _intimacy_stats_embed(message.author.id),
-            view=IntimacyStatsView(message.author.id),
+            embed=await _intimacy_stats_embed(target.id, target_name=target_name),
+            view=IntimacyStatsView(
+                target.id, owner_id=message.author.id, target_name=target_name
+            ),
         )
         return True
     return False
@@ -2358,12 +2426,19 @@ async def cmd_milestones(message, user_text, lowered):
             return True
         include_nsfw = message.guild is None or bool(getattr(message.channel, "nsfw", False))
         viewing_other = target.id != message.author.id
-        target_name = None
-        if viewing_other:
-            target_name = getattr(target, "display_name", None) or getattr(target, "name", str(target.id))
+        display_name = (
+            getattr(target, "display_name", None)
+            or getattr(target, "name", str(target.id))
+        )
+        target_name = display_name if viewing_other else None
+        is_sensei = await _view_sensei_status(target.id, display_name)
         await message.channel.send(
             embed=await _milestones_embed(
-                target.id, include_nsfw=include_nsfw, target_name=target_name
+                target.id,
+                include_nsfw=include_nsfw,
+                target_name=target_name,
+                display_name=display_name,
+                is_sensei=is_sensei,
             )
         )
         return True

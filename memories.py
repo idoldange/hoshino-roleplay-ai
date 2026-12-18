@@ -169,6 +169,42 @@ def _clean_detail(text: str, limit: int = 160) -> str:
     return " ".join(str(text or "").split())[:limit]
 
 
+def _milestone_who(display_name: str | None) -> str:
+    return " ".join(str(display_name or "").split()).strip() or "người ấy"
+
+
+def _localize_sensei_text(text: str, who: str) -> str:
+    value = str(text or "")
+    if not value:
+        return value
+    value = re.sub(
+        r"\bSensei\s+của\s+(Hina|Hoshino|Kei)\b",
+        r"Tri kỷ của \1",
+        value,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"\bSensei\b", lambda _m: who, value, flags=re.IGNORECASE)
+
+
+def localize_milestone_text(
+    title, detail: str = "", *, display_name: str | None = None, is_sensei: bool = True
+) -> tuple[str, str]:
+    title_text = str(title or "")
+    detail_text = str(detail or "")
+    if is_sensei:
+        return title_text, detail_text
+    who = _milestone_who(display_name)
+    return _localize_sensei_text(title_text, who), _localize_sensei_text(detail_text, who)
+
+
+def localize_milestone_event(
+    row: dict, *, display_name: str | None = None, is_sensei: bool = True
+) -> tuple[str, str]:
+    return localize_milestone_text(
+        row.get("title"), row.get("detail"), display_name=display_name, is_sensei=is_sensei
+    )
+
+
 def _parse_expiry(value) -> date | None:
     if value in (None, ""):
         return None
@@ -308,7 +344,11 @@ async def ensure_milestones(user_id: int, bond: float | None = None, force: bool
 
 
 async def pending_prompt_line(
-    user_id: int, bond: float | None = None, nsfw: bool = False,
+    user_id: int,
+    bond: float | None = None,
+    nsfw: bool = False,
+    is_sensei: bool = True,
+    display_name: str | None = None,
 ) -> str:
     """Return at most one short, unannounced milestone line for the next prompt."""
     uid = int(user_id)
@@ -319,8 +359,11 @@ async def pending_prompt_line(
     if not row:
         return ""
     await _db().mark_memory_event_announced(row["id"])
-    title = _clean_detail(row.get("title"), 90)
-    detail = _clean_detail(row.get("detail"), 80)
+    title, detail = localize_milestone_event(
+        row, display_name=display_name, is_sensei=is_sensei
+    )
+    title = _clean_detail(title, 90)
+    detail = _clean_detail(detail, 80)
     text = f"{title} — {detail}" if detail and detail.lower() not in title.lower() else title
     return f"[Cột mốc mới: {text[:180]}]"
 
@@ -359,7 +402,9 @@ async def mark_afterglow(user_id: int, event_keys) -> None:
     await db.set_user_setting(int(user_id), AFTERGLOW_KEYS_SETTING, ",".join(keys))
 
 
-async def afterglow_prompt_line(user_id: int) -> str:
+async def afterglow_prompt_line(
+    user_id: int, is_sensei: bool = True, display_name: str | None = None
+) -> str:
     db = _db()
     uid = int(user_id)
     until_raw = await db.get_user_setting(uid, AFTERGLOW_UNTIL_SETTING)
@@ -379,8 +424,9 @@ async def afterglow_prompt_line(user_id: int) -> str:
     titles = ", ".join(first_time_title(k) for k in str(keys_raw).split(",") if k)
     if not titles:
         return ""
+    focus = "bám Sensei hơn" if is_sensei else f"gần gũi hơn với {_milestone_who(display_name)}"
     return (
-        f"[Afterglow lần đầu: {titles} — vừa xong nên dịu và bám Sensei hơn, "
+        f"[Afterglow lần đầu: {titles} — vừa xong nên dịu và {focus}, "
         "có thể nhắc nhẹ đúng 1 lần, không phô trương.]"
     )
 
