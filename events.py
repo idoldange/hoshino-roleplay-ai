@@ -8,6 +8,7 @@ import config
 import endpoint_profiles
 import gifts
 import intimacy
+import memories
 import mention_map
 from attachments import process_attachments
 from client import bot, db
@@ -390,6 +391,14 @@ async def _build_request(message: discord.Message, user_text: str):
         user_text = f"{user_text}\n\n{extra_text}".strip()
     if not user_text:
         user_text = "..."
+    try:
+        await memories.record_first_message(
+            message.author.id, getattr(message, "created_at", None)
+        )
+    except Exception:
+        logger.exception(
+            "Không lưu được first_message_at cho user=%s", message.author.id
+        )
     is_dm = message.guild is None
     nsfw = is_dm or bool(getattr(message.channel, "nsfw", False))
     affection_context = await affection.on_interaction(

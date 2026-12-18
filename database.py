@@ -423,6 +423,17 @@ class Database:
             )
             await db.commit()
 
+    async def set_user_setting_if_absent(self, user_id: int, key: str, value: str) -> bool:
+        now = datetime.now(timezone.utc).isoformat()
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """INSERT OR IGNORE INTO user_settings (user_id, key, value, updated_at)
+                   VALUES (?, ?, ?, ?)""",
+                (user_id, key, value, now),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
     async def append_memory(self, user_id: int, note: str):
         if gender_memory.is_gender_line(note):
             await self.set_gender_memory(user_id, gender_memory.normalize(note))
@@ -801,6 +812,18 @@ class Database:
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (user_id, kind, event_key, title, detail.strip(), float(amount),
                  source, turn_id, now, announced_at),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def update_memory_event_created_at(
+        self, user_id: int, event_key: str, created_at: str
+    ) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """UPDATE memory_events SET created_at = ?
+                   WHERE user_id = ? AND event_key = ? AND kind = 'milestone'""",
+                (created_at, user_id, event_key),
             )
             await db.commit()
             return cur.rowcount > 0

@@ -1904,13 +1904,16 @@ async def _milestones_embed(
     birthday = upcoming.get("birthday")
     if birthday:
         birthday_label = "Sensei" if is_sensei else who
+        birthday_date = f"{birthday['day']:02d}/{birthday['month']:02d}"
+        if birthday.get("year"):
+            birthday_date += f"/{birthday['year']:04d}"
         lines.append(
-            f"🎂 Sinh nhật {birthday_label}: **{birthday['day']:02d}/{birthday['month']:02d}** — "
+            f"🎂 Sinh nhật {birthday_label}: **{birthday_date}** — "
             f"{_countdown(birthday['days_left'])}"
         )
     else:
         lines.append(
-            f"🎂 Sinh nhật: *chưa lưu* — dùng `{config.BOT_PREFIX} birthday DD/MM`"
+            f"🎂 Sinh nhật: *chưa lưu* — dùng `{config.BOT_PREFIX} birthday DD/MM/YYYY`"
         )
 
     next_100 = upcoming["next_100"]
@@ -2004,7 +2007,7 @@ async def _birthday_embed(user_id: int) -> discord.Embed:
     if not status:
         description = (
             "*Chưa lưu sinh nhật.*\n"
-            f"Dùng `{config.BOT_PREFIX} birthday DD/MM` để lưu, ví dụ `{config.BOT_PREFIX} birthday 14/02`."
+            f"Dùng `{config.BOT_PREFIX} birthday DD/MM/YYYY` để lưu, ví dụ `{config.BOT_PREFIX} birthday 14/02/2003`."
         )
     else:
         upcoming = await memories.upcoming_dates(user_id)
@@ -2466,7 +2469,7 @@ async def cmd_promises(message, user_text, lowered):
         return True
     return False
 
-@command("birthday", category="memory", usage="birthday [DD/MM|clear]", has_args=True, order=23)
+@command("birthday", category="memory", usage="birthday [DD/MM/YYYY|clear]", has_args=True, order=23)
 async def cmd_birthday(message, user_text, lowered):
     """Xem hoặc lưu sinh nhật."""
     if lowered == "birthday" or lowered.startswith("birthday "):
@@ -2481,7 +2484,7 @@ async def cmd_birthday(message, user_text, lowered):
         stored = await memories.set_birthday(message.author.id, arg)
         if not stored:
             await message.channel.send(
-                f"Nhập ngày theo dạng DD/MM nha Sensei, ví dụ: `{config.BOT_PREFIX} birthday 14/02`."
+                f"Nhập ngày theo dạng DD/MM/YYYY nha Sensei, ví dụ: `{config.BOT_PREFIX} birthday 14/02/2003`."
             )
             return True
         await message.channel.send(embed=await _birthday_embed(message.author.id))

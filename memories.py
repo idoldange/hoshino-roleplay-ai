@@ -15,6 +15,7 @@ from logger import logger
 BIRTHDAY_SETTING = "birthday_mmdd"
 RESET_SETTING = "memories_reset_at"
 FIRST_MEET_KEY = "first_meet"
+FIRST_MESSAGE_AT_SETTING = "first_message_at"
 AFTERGLOW_UNTIL_SETTING = "first_afterglow_until"
 AFTERGLOW_KEYS_SETTING = "first_afterglow_keys"
 _CACHE_SECONDS = 60
@@ -109,6 +110,33 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _iso_datetime(value) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        text = str(value or "").strip()
+        if not text:
+            return None
+        try:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _to_utc_iso(value) -> str:
+    parsed = _iso_datetime(value)
+    return parsed.isoformat() if parsed else _now_iso()
+
+
+def _is_earlier_iso(left, right) -> bool:
+    left_dt = _iso_datetime(left)
+    right_dt = _iso_datetime(right)
+    return bool(left_dt and right_dt and left_dt < right_dt)
+
+
 def _today() -> date:
     return datetime.now(config.GMT7).date()
 
@@ -125,28 +153,56 @@ def _local_date(value: str | None) -> date | None:
     return parsed.astimezone(config.GMT7).date()
 
 
-def parse_birthday(text: str) -> tuple[int, int] | None:
-    """Accept DD/MM, DD-MM or DD.MM; return (month, day). Year is intentionally ignored."""
-    match = re.fullmatch(r"\s*(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*", text or "")
+def parse_birthday_full(text: str) -> tuple[int | None, int, int] | None:
+    """Accept DD/MM[/YYYY] (or -, .); return (year, month, day)."""
+    match = re.fullmatch(
+        r"\s*(\d{1,2})\s*[/\-.]\s*(\d{1,2})(?:\s*[/\-.]\s*(\d{4}))?\s*",
+        text or "",
+    )
     if not match:
         return None
     day, month = int(match.group(1)), int(match.group(2))
+    year = int(match.group(3)) if match.group(3) else None
     try:
-        date(2000, month, day)  # leap year accepts 29/02
+        if year is not None:
+            date(year, month, day)
+        else:
+            date(2000, month, day)  # leap year accepts 29/02
     except ValueError:
         return None
+    return year, month, day
+
+
+def parse_birthday(text: str) -> tuple[int, int] | None:
+    """Backward-compatible parser returning (month, day)."""
+    parsed = parse_birthday_full(text)
+    if not parsed:
+        return None
+    _year, month, day = parsed
     return month, day
 
 
-def _stored_birthday(value: str | None) -> tuple[int, int] | None:
-    match = re.fullmatch(r"(\d{2})-(\d{2})", (value or "").strip())
+def _stored_birthday_full(value: str | None) -> tuple[int | None, int, int] | None:
+    match = re.fullmatch(r"(?:(\d{4})-)?(\d{2})-(\d{2})", (value or "").strip())
     if not match:
         return None
-    month, day = int(match.group(1)), int(match.group(2))
+    year = int(match.group(1)) if match.group(1) else None
+    month, day = int(match.group(2)), int(match.group(3))
     try:
-        date(2000, month, day)
+        if year is not None:
+            date(year, month, day)
+        else:
+            date(2000, month, day)
     except ValueError:
         return None
+    return year, month, day
+
+
+def _stored_birthday(value: str | None) -> tuple[int, int] | None:
+    parsed = _stored_birthday_full(value)
+    if not parsed:
+        return None
+    _year, month, day = parsed
     return month, day
 
 
@@ -286,6 +342,48 @@ async def sync_intimacy_milestones(user_id: int, since: str | None = None) -> li
     return new_keys
 
 
+async def _sync_first_meet_time(db, uid: int, first_at: str | None) -> None:
+    if not first_at:
+        return
+    try:
+        first = await db.get_memory_event(uid, FIRST_MEET_KEY)
+        if not first or not _is_earlier_iso(first_at, first.get("created_at")):
+            return
+        updater = getattr(db, "update_memory_event_created_at", None)
+        if updater:
+            await updater(uid, FIRST_MEET_KEY, _to_utc_iso(first_at))
+            _CACHE.pop(uid, None)
+    except Exception:
+        logger.exception("Không cập nhật được first_meet cho user=%s", uid)
+
+
+async def record_first_message(user_id: int, at=None) -> str | None:
+    """Lưu mốc tin nhắn thật đầu tiên, không phụ thuộc global_history bị trim."""
+    uid = int(user_id)
+    db = _db()
+    first_at = _to_utc_iso(at) if at is not None else _now_iso()
+    existing = await db.get_user_setting(uid, FIRST_MESSAGE_AT_SETTING)
+    if existing:
+        await _sync_first_meet_time(db, uid, existing)
+        return existing
+    try:
+        history_first = await db.get_first_history_at(uid)
+    except Exception:
+        history_first = None
+    if history_first and _is_earlier_iso(history_first, first_at):
+        first_at = _to_utc_iso(history_first)
+    setter = getattr(db, "set_user_setting_if_absent", None)
+    if setter:
+        await setter(uid, FIRST_MESSAGE_AT_SETTING, first_at)
+        stored = await db.get_user_setting(uid, FIRST_MESSAGE_AT_SETTING)
+        if stored:
+            first_at = stored
+    else:
+        await db.set_user_setting(uid, FIRST_MESSAGE_AT_SETTING, first_at)
+    await _sync_first_meet_time(db, uid, first_at)
+    return first_at
+
+
 async def ensure_milestones(user_id: int, bond: float | None = None, force: bool = False) -> None:
     """Create due milestones lazily. Cached briefly to keep per-message DB work tiny."""
     uid = int(user_id)
@@ -295,14 +393,26 @@ async def ensure_milestones(user_id: int, bond: float | None = None, force: bool
     db = _db()
     try:
         reset_at = await db.get_user_setting(uid, RESET_SETTING)
+        first_at = await db.get_user_setting(uid, FIRST_MESSAGE_AT_SETTING)
+        if first_at and reset_at and _is_earlier_iso(first_at, reset_at):
+            first_at = None
         first = await db.get_memory_event(uid, FIRST_MEET_KEY)
         if not first:
-            first_at = await db.get_first_history_at(uid, since=reset_at)
-            first_at = first_at or reset_at or _now_iso()
+            first_at = (
+                first_at
+                or await db.get_first_history_at(uid, since=reset_at)
+                or reset_at
+                or _now_iso()
+            )
             await record_milestone(
                 uid, FIRST_MEET_KEY, created_at=first_at, announced=True
             )
             first = await db.get_memory_event(uid, FIRST_MEET_KEY)
+        elif first_at and _is_earlier_iso(first_at, first.get("created_at")):
+            updater = getattr(db, "update_memory_event_created_at", None)
+            if updater:
+                await updater(uid, FIRST_MEET_KEY, _to_utc_iso(first_at))
+                first = await db.get_memory_event(uid, FIRST_MEET_KEY)
 
         if bond is None:
             try:
@@ -567,15 +677,21 @@ async def upcoming_dates(user_id: int) -> dict:
     else:
         next_365 = days if days % 365 == 0 else ((days // 365) + 1) * 365
 
-    birthday = _stored_birthday(await db.get_user_setting(uid, BIRTHDAY_SETTING))
-    bday_next = _next_birthday(*birthday, today=today) if birthday else None
+    birthday = _stored_birthday_full(await db.get_user_setting(uid, BIRTHDAY_SETTING))
+    if birthday:
+        bday_year, bday_month, bday_day = birthday
+        bday_next = _next_birthday(bday_month, bday_day, today=today)
+    else:
+        bday_year = bday_month = bday_day = None
+        bday_next = None
     return {
         "days_together": days,
         "first_meet_at": first.get("created_at") if first else None,
         "birthday": (
             {
-                "month": birthday[0],
-                "day": birthday[1],
+                "year": bday_year,
+                "month": bday_month,
+                "day": bday_day,
                 "next": bday_next,
                 "days_left": (bday_next - today).days if bday_next else None,
             }
@@ -640,29 +756,36 @@ async def get_promises(user_id: int, limit: int = 5) -> list[dict]:
 
 async def birthday_status(user_id: int) -> dict | None:
     uid = int(user_id)
-    birthday = _stored_birthday(await _db().get_user_setting(uid, BIRTHDAY_SETTING))
+    birthday = _stored_birthday_full(await _db().get_user_setting(uid, BIRTHDAY_SETTING))
     if not birthday:
         return None
+    year, month, day = birthday
     today = _today()
-    nxt = _next_birthday(*birthday, today=today)
+    nxt = _next_birthday(month, day, today=today)
+    text = f"{day:02d}/{month:02d}" + (f"/{year:04d}" if year is not None else "")
     return {
-        "month": birthday[0],
-        "day": birthday[1],
-        "text": f"{birthday[1]:02d}/{birthday[0]:02d}",
+        "year": year,
+        "month": month,
+        "day": day,
+        "text": text,
         "next": nxt,
         "days_left": (nxt - today).days if nxt else None,
     }
 
 
 async def set_birthday(user_id: int, text: str) -> str | None:
-    parsed = parse_birthday(text)
+    parsed = parse_birthday_full(text)
     if not parsed:
         return None
-    month, day = parsed
-    value = f"{month:02d}-{day:02d}"
+    year, month, day = parsed
+    value = (
+        f"{year:04d}-{month:02d}-{day:02d}"
+        if year is not None
+        else f"{month:02d}-{day:02d}"
+    )
     await _db().set_user_setting(int(user_id), BIRTHDAY_SETTING, value)
     _CACHE.pop(int(user_id), None)
-    return f"{day:02d}/{month:02d}"
+    return f"{day:02d}/{month:02d}" + (f"/{year:04d}" if year is not None else "")
 
 
 async def clear_birthday(user_id: int) -> None:
@@ -675,6 +798,7 @@ async def forget(user_id: int) -> None:
     uid = int(user_id)
     await _db().clear_memory_events(uid)
     await _db().delete_setting(uid, BIRTHDAY_SETTING)
+    await _db().delete_setting(uid, FIRST_MESSAGE_AT_SETTING)
     await _db().delete_setting(uid, AFTERGLOW_UNTIL_SETTING)
     await _db().delete_setting(uid, AFTERGLOW_KEYS_SETTING)
     await _db().set_setting(uid, RESET_SETTING, _now_iso())
