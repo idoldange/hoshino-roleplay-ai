@@ -493,12 +493,16 @@ async def build_messages_from_channel(
                 dynamic_parts.append(state_line)
         except Exception:
             pass
-    bot_streak = _consecutive_bot_streak(collected, current_author)
+    # Đếm trên toàn bộ cửa sổ scan, không chỉ history_turns gần nhất; nếu chỉ
+    # đếm trong collected thì bot_streak bị chặn bởi history_turns (mặc định 20)
+    # và không bao giờ chạm ngưỡng BOT_CHAT_SOFT_TURNS=30.
+    streak_source = filtered if filtered else collected
+    bot_streak = _consecutive_bot_streak(streak_source, current_author)
     if current_author.bot:
         too_long = bot_streak >= config.BOT_CHAT_SOFT_TURNS
         if not too_long:
             last_human = next(
-                (m for m in reversed(collected) if not getattr(m.author, "bot", False)),
+                (m for m in reversed(streak_source) if not getattr(m.author, "bot", False)),
                 None,
             )
             if last_human is not None:
