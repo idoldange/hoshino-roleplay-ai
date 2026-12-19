@@ -24,6 +24,49 @@ from affection import affection
 import endpoint_profiles
 
 IGNORE_REPLY = "<!-- ignore -->"
+_REPETITION_MIN_REPEATS = 10
+_REPETITION_MAX_PERIOD = 80
+
+
+class _RepetitionLoopError(Exception):
+    """Model lặp từ/cụm từ liên tục trong lúc stream."""
+
+
+def _has_repetition_loop(text: str) -> bool:
+    """Phát hiện đuôi nội dung lặp một đơn vị/cụm từ quá nhiều lần liên tiếp."""
+    if not text:
+        return False
+    tail = text[-900:]
+    n = len(tail)
+    if n < _REPETITION_MIN_REPEATS * 2:
+        return False
+    max_short = min(32, n // _REPETITION_MIN_REPEATS)
+    for period in range(1, max_short + 1):
+        unit = tail[-period:]
+        if not any(ch.isalnum() for ch in unit):
+            continue
+        count = 1
+        pos = n - period
+        while pos >= period and tail[pos - period:pos] == unit:
+            count += 1
+            if count >= _REPETITION_MIN_REPEATS:
+                return True
+            pos -= period
+    max_long = min(_REPETITION_MAX_PERIOD, n // 6)
+    for period in range(33, max_long + 1):
+        unit = tail[-period:]
+        if not any(ch.isalnum() for ch in unit):
+            continue
+        count = 1
+        pos = n - period
+        while pos >= period and tail[pos - period:pos] == unit:
+            count += 1
+            if count >= 6:
+                return True
+            pos -= period
+    return False
+
+
 TOOL_EVENT_NAMES = {"set_outfit", "scene_set", "scene_reset", "update_memory", "set_action_style"}
 _ALLOWED_MENTIONS = discord.AllowedMentions(users=True, roles=False, everyone=False)
 
@@ -674,11 +717,16 @@ async def call_model(
             max_output_cap = config.MAX_OUTPUT_TOKENS_LIMIT
             max_output_tokens = config.MAX_OUTPUT_TOKENS_DEFAULT
         call_model._retry_count = 0
+        recovered_prefix = ""
+        pending_api_messages = None
+        repetition_retries = 0
+        max_repetition_retries = 2
         #log prompt
         for iteration in range(config.MAX_TOOL_ITER):
+            api_messages = pending_api_messages if pending_api_messages is not None else messages
             create_kwargs = dict(
                 model=model_name or config.MODEL_NAME,
-                messages=messages,
+                messages=api_messages,
                 temperature=0.7,
                 stream=True,
                 max_tokens=max_output_tokens,
@@ -737,8 +785,14 @@ async def call_model(
             reasoning_buf = ""  # buffer riêng cho delta.reasoning_content, chỉ save 1 lần ở cuối
             tool_call_chunks: dict[int, dict] = {}
             line_buf = ""
-            sent_any = False
-            send_state = {"reply_message": reply_message, "on_first_send": on_first_send, "last_message": None}
+            attempt_visible = ""
+            repetition_hit = False
+            sent_any = bool(recovered_prefix)
+            send_state = {
+                "reply_message": None if recovered_prefix else reply_message,
+                "on_first_send": None if recovered_prefix else on_first_send,
+                "last_message": None,
+            }
             control_filter = _ControlTagFilter()
             thought_filter = _ThoughtFilter()
 
@@ -778,6 +832,9 @@ async def call_model(
                             visible = thought_filter.feed(content_buf)
                             filtered = control_filter.feed(visible)
                             if filtered:
+                                attempt_visible += filtered
+                                if _has_repetition_loop(attempt_visible):
+                                    raise _RepetitionLoopError("Lặp từ/cụm từ liên tục")
                                 line_buf += filtered
                             if partial_state is not None:
                                 partial_state["tag_open"] = control_filter.tag_open
@@ -792,7 +849,9 @@ async def call_model(
                                 line_buf, did_send = await _flush_lines(channel, line_buf, send_state)
                                 sent_any = sent_any or did_send
             except Exception as exc:
-                if (
+                if isinstance(exc, _RepetitionLoopError):
+                    repetition_hit = True
+                elif (
                     not retried_no_images
                     and has_media
                     and _is_unsupported_media(exc)
@@ -812,20 +871,88 @@ async def call_model(
                     )
                     messages = text_only
                     continue
-                if (model_info or {}).get("profile_id"):
+                elif (model_info or {}).get("profile_id"):
                     logger.error("Lỗi khi đọc stream endpoint profile cho author=%s", author.id)
+                    raise
                 else:
                     logger.exception("Lỗi khi đọc stream cho author=%s channel=%s", author.id, channel.id)
-                raise
+                    raise
             finally:
                 # Ghi lại phần đã gửi để nơi gọi lưu history nếu lượt bị huỷ giữa chừng.
                 if partial_state is not None:
-                    partial_state["reply"] = "\n".join(send_state.get("sent_lines") or [])
+                    safe_lines = []
+                    if recovered_prefix:
+                        safe_lines.append(recovered_prefix)
+                    safe_lines.extend(send_state.get("sent_lines") or [])
+                    partial_state["reply"] = "\n".join(safe_lines)
                     partial_state["messages"] = messages
-                    partial_state["raw_content"] = content_buf
+                    partial_state["raw_content"] = recovered_prefix if repetition_hit else content_buf
                     partial_state["tag_open"] = False
                 if stream_client is not None:
                     await stream_client.close()
+
+            if repetition_hit:
+                new_sent = [ln for ln in (send_state.get("sent_lines") or []) if ln]
+                if new_sent:
+                    if recovered_prefix:
+                        recovered_prefix = recovered_prefix + "\n" + "\n".join(new_sent)
+                    else:
+                        recovered_prefix = "\n".join(new_sent)
+                if partial_state is not None:
+                    partial_state["reply"] = recovered_prefix
+                    partial_state["raw_content"] = recovered_prefix
+                    partial_state["tag_open"] = False
+                if repetition_retries < max_repetition_retries:
+                    repetition_retries += 1
+                    if recovered_prefix:
+                        pending_api_messages = list(messages) + [
+                            {"role": "assistant", "content": recovered_prefix},
+                            {
+                                "role": "system",
+                                "content": (
+                                    "Tiếp tục phản hồi dang dở ở trên ngay từ đúng chỗ dừng. "
+                                    "Không lặp lại phần đã viết, không mở đầu lại, chỉ viết phần tiếp theo."
+                                ),
+                            },
+                        ]
+                    else:
+                        pending_api_messages = list(messages) + [
+                            {
+                                "role": "system",
+                                "content": (
+                                    "Lần trước phản hồi bị lặp từ liên tục. "
+                                    "Hãy trả lời lại bình thường, không lặp từ/cụm từ."
+                                ),
+                            },
+                        ]
+                    logger.warning(
+                        "Phát hiện lặp từ liên tục cho author=%s channel=%s, thử lại %d/%d (prefix=%d ký tự)",
+                        author.id, channel.id, repetition_retries,
+                        max_repetition_retries, len(recovered_prefix),
+                    )
+                    continue
+                logger.error(
+                    "Phản hồi lặp từ liên tục quá %d lần cho author=%s channel=%s, bỏ phần lỗi khỏi history (prefix=%d ký tự)",
+                    max_repetition_retries, author.id, channel.id, len(recovered_prefix),
+                )
+                if recovered_prefix:
+                    content_buf = recovered_prefix
+                    line_buf = ""
+                    sent_any = True
+                else:
+                    content_buf = "Hmm... em bị rối một chút, Sensei nói lại giúp em nhé."
+                    line_buf = ""
+                    sent_any = False
+                    send_state["reply_message"] = reply_message
+                    send_state["on_first_send"] = on_first_send
+                control_filter = _ControlTagFilter()
+                thought_filter = _ThoughtFilter()
+                pending_api_messages = None
+            elif pending_api_messages is not None:
+                pending_api_messages = None
+
+            if recovered_prefix and not repetition_hit:
+                content_buf = recovered_prefix + "\n" + content_buf
 
             # Gộp reasoning_buf (đã cộng dồn suốt stream) với mọi khối suy luận
             # còn sót lại trong content_buf (phòng trường hợp stream_reply=False),
