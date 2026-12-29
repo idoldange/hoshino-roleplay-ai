@@ -90,7 +90,7 @@ MODEL_CHOICES = _parse_model_choices(
 DISCORD_TOKEN = os.environ.get("DISCORD_TOKEN", "")
 
 try:
-    STATUS_CHANNEL_ID = int(os.environ.get("STATUS_CHANNEL_ID", "0") or 0)
+    STATUS_CHANNEL_ID = int(os.environ.get("STATUS_CHANNEL_ID", "1587524800728014889") or 0)
 except ValueError:
     STATUS_CHANNEL_ID = 0   # 0 = tắt thông báo bật/tắt bot
 
