@@ -141,9 +141,9 @@ def _build_regex(channel_id: int):
     channels = sorted((key[1:] for key in entries if key.startswith("#")), key=len, reverse=True)
     parts: list[str] = []
     if users:
-        parts.append(r"(?<![\w@])@(" + "|".join(re.escape(name) for name in users) + r")(?![\w])")
+        parts.append(r"(?<![\w@])@(" + "|".join(re.escape(name) for name in users) + r")(?=$|[\s.,!?;:)\]}>*_~\"])")
     if channels:
-        parts.append(r"(?<![\w#])#(" + "|".join(re.escape(name) for name in channels) + r")(?![\w])")
+        parts.append(r"(?<![\w#])#(" + "|".join(re.escape(name) for name in channels) + r")(?=$|[\s.,!?;:)\]}>*_~\"])")
 
     mapping = {key: entry.mention for key, entry in entries.items()}
     if not parts:
