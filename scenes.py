@@ -1,6 +1,7 @@
 """Scene memory theo kênh + panel quản lý scene."""
 
 import json
+import random
 import time
 import unicodedata
 import uuid
@@ -15,13 +16,72 @@ import scene_ai
 SETTING_KEY = "scene:state"
 USER_SETTING_KEY = "scene:user_state"
 AI_COOLDOWN_SECONDS = 15
-MAX_CUSTOM, MAX_NAME, MAX_DESC, MAX_SELECT = 10, 40, 1200, 25
+MAX_CUSTOM, MAX_NAME, MAX_DESC, MAX_SELECT = 100, 40, 1200, 25
 PANEL_COLOR = 0x8AB4F8
 _AI_LAST = {}
 
 PRESETS = json.loads(
     (Path(__file__).parent / "scenes" / "presets.json").read_text(encoding="utf-8")
 )
+
+GIFT_UNLOCK_SETTING_KEY = "scene:gift_unlocked"
+GIFT_SCENE_POOL = {
+    "millennium_planetarium": {
+        "name": "Cung thiên văn Millennium",
+        "desc": "Cung thiên văn yên tĩnh về đêm, mái vòm chiếu dải ngân hà và những chòm sao lạ; ánh sáng xanh tím dịu, tiếng thuyết minh trầm, hàng ghế trống chỉ còn hai người. Không khí như một cuộc hẹn chỉ vừa bắt đầu.",
+    },
+    "trinity_aquarium": {
+        "name": "Thủy cung Trinity",
+        "desc": "Thủy cung lớn của Trinity sau giờ đóng cửa: đường hầm kính xanh thẳm, đàn cá đuối lướt qua đầu, bong bóng và ánh sáng nước lay động trên sàn. Yên tĩnh, mát lạnh, như một buổi hẹn riêng giữa đại dương.",
+    },
+    "gehenna_night_carousel": {
+        "name": "Vòng quay đêm Gehenna",
+        "desc": "Vòng quay đèn màu giữa quảng trường Gehenna về đêm, nhạc nền nhẹ, gió lạnh thoảng mùi kẹo ngọt; cabin leo dần lên cao nhìn xuống phố đèn. Một cuộc hẹn ngọt ngào pha chút bất an.",
+    },
+    "hyakkiyako_fireworks": {
+        "name": "Pháo hoa Hyakkiyako",
+        "desc": "Lễ hội đêm Hyakkiyako bên bờ sông, đèn lồng giấy trôi dọc bờ, quầy hàng rong và tiếng trống xa; pháo hoa rực lên soi bóng hai người trên mặt nước. Một buổi hẹn ngắn trước khi thành phố chìm vào đêm.",
+    },
+    "abydos_starlit_oasis": {
+        "name": "Ốc đảo sao Abydos",
+        "desc": "Ốc đảo nhỏ giữa sa mạc Abydos về đêm: mặt nước phản chiếu bầu trời đầy sao, gió cát mát, đèn dầu thấp bên thảm dã ngoại. Tĩnh lặng đến mức nghe rõ nhịp tim, như một cuộc hẹn trốn khỏi thế giới.",
+    },
+    "shanhaijing_lantern_canal": {
+        "name": "Kênh đèn lồng Shanhaijing",
+        "desc": "Con kênh nhỏ ở Shanhaijing với hai hàng đèn lồng đỏ, cầu đá cong và thuyền gỗ đậu ven; nước phản chiếu ánh đèn, mùi trà và bánh nướng từ quán ven kênh. Dịu dàng, chậm rãi, như bước vào một buổi hẹn cổ tích.",
+    },
+    "kivotos_rooftop_stars": {
+        "name": "Sân thượng ngắm sao Kivotos",
+        "desc": "Sân thượng một tòa nhà cao giữa Kivotos lúc khuya: gió mạnh, đèn thành phố xa mờ, bầu trời sao hiếm hoi hiện rõ; chai nước ấm và chăn mỏng đặt cạnh lan can. Riêng tư, lặng lẽ, một cuộc hẹn chỉ có hai người.",
+    },
+    "trinity_greenhouse_rain": {
+        "name": "Nhà kính Trinity mưa",
+        "desc": "Nhà kính hoa của Trinity trong cơn mưa chiều: hơi ấm ẩm, mùi lá non và hoa trắng, tiếng mưa gõ mái kính; ghế gỗ nhỏ khuất sau giàn dây leo. Chậm và gần gũi, như thời gian ngừng lại trong một buổi hẹn.",
+    },
+    "millennium_arcade_date": {
+        "name": "Khu arcade Millennium",
+        "desc": "Khu trò chơi điện tử Millennium về tối: đèn neon hồng xanh, máy gắp thú, máy đua và âm thanh 8-bit rộn ràng; giải thưởng nhỏ và vé đổi quà trên quầy. Náo nhiệt, vui tươi, một buổi hẹn đầy tiếng cười.",
+    },
+    "gehenna_cafe_evening": {
+        "name": "Quán cà phê chiều Gehenna",
+        "desc": "Quán cà phê nhỏ khuất trong hẻm Gehenna lúc chiều muộn: ánh đèn vàng ấm, cửa sổ nhìn ra phố mưa nhẹ, hai tách cà phê và bánh ngọt còn bốc khói. Gần gũi, bình yên, như một cuộc hẹn bình thường thật đáng nhớ.",
+    },
+    "hyakkiyako_shrine_moon": {
+        "name": "Đền Hyakkiyako dưới trăng",
+        "desc": "Ngôi đền Hyakkiyako trên đồi lúc trăng lên: bậc đá phủ rêu, đèn lồng giấy lay nhẹ, gió mang mùi gỗ trầm và tiếng chuông xa. Trang nghiêm mà lãng mạn, một buổi hẹn dưới ánh trăng.",
+    },
+    "abydos_ferris_sunset": {
+        "name": "Đu quay hoàng hôn Abydos",
+        "desc": "Vòng đu quay cũ ven Abydos lúc hoàng hôn: khung cabin nghiêng bóng, gió nóng dịu lại, thành phố nhuộm cam hồng phía xa; cabin lên đỉnh đúng lúc mặt trời chạm chân trời. Ngọt ngào pha chút tiếc nuối, một cuộc hẹn khép lại trong ánh chiều.",
+    },
+}
+
+def _page_count(total, size=MAX_SELECT):
+    return max(1, (int(total) + int(size) - 1) // int(size))
+
+def _clamp_page(page, total, size=MAX_SELECT):
+    return max(0, min(int(page or 0), _page_count(total, size) - 1))
+
 
 
 def sanitize(text, limit=MAX_DESC):
@@ -220,6 +280,34 @@ async def add_custom(channel_id, uid, name, desc, equip=True):
     return None, cid
 
 
+async def unlock_random_gift_scene(channel_id, uid):
+    if uid is None:
+        return "Không xác định được người chơi.", None
+    try:
+        raw = await db.get_setting(int(uid), GIFT_UNLOCK_SETTING_KEY)
+        unlocked = json.loads(raw) if raw else []
+        if not isinstance(unlocked, list):
+            unlocked = []
+    except Exception:
+        unlocked = []
+    unlocked = [str(k) for k in unlocked if str(k) in GIFT_SCENE_POOL]
+    remaining = [k for k in GIFT_SCENE_POOL if k not in unlocked]
+    if not remaining:
+        return None, None
+    custom = await get_user_custom(uid)
+    if len(custom) >= MAX_CUSTOM:
+        return f"Đã đủ {MAX_CUSTOM} preset scene tự chọn, xoá bớt trước nhé.", None
+    key = random.choice(remaining)
+    spec = GIFT_SCENE_POOL[key]
+    name = _unique_scene_name(custom, spec["name"])
+    err, cid = await add_custom(channel_id, uid, name, spec["desc"], equip=False)
+    if err:
+        return err, None
+    unlocked.append(key)
+    await db.set_setting(int(uid), GIFT_UNLOCK_SETTING_KEY, json.dumps(unlocked, ensure_ascii=False))
+    return None, {"key": key, "id": cid, "name": name, "desc": spec["desc"], "remaining": len(remaining) - 1}
+
+
 async def edit_custom(channel_id, uid, cid, name, desc):
     name, desc = sanitize(name, MAX_NAME), sanitize(desc)
     if not name or not desc:
@@ -371,7 +459,24 @@ async def tool_set_scene(channel_id, args, uid=None):
         if err:
             return err
         return f"Đã đặt scene tạm cho kênh.\nMô tả: {desc}"
-    return "mode phải là 'preset' hoặc 'temp'."
+    if mode == "create":
+        try:
+            from gifts import CUSTOM_GIFT_ACTIVE
+            if not CUSTOM_GIFT_ACTIVE.get():
+                return "Chỉ dùng mode='create' khi tạo scene từ quà custom."
+        except Exception:
+            return "Chỉ dùng mode='create' khi tạo scene từ quà custom."
+        name = sanitize(args.get("name"), MAX_NAME)
+        desc = sanitize(args.get("description"))
+        if not name or not desc:
+            return "Thiếu 'name' hoặc 'description' để tạo scene mới."
+        custom = await get_user_custom(uid)
+        name = _unique_scene_name(custom, name)
+        err, _cid = await add_custom(channel_id, uid, name, desc, equip=False)
+        if err:
+            return err
+        return f"Đã thêm scene tự chọn **{name}** vào tủ scene. Dùng {config.BOT_PREFIX} scene để chọn."
+    return "mode phải là 'preset', 'temp' hoặc 'create'."
 
 
 async def tool_reset_scene(channel_id, uid=None):
@@ -397,16 +502,16 @@ def _panel_embed(state):
     return embed
 
 
-async def _refresh_panel(it, panel, channel_id, uid=None, back_view=None):
+async def _refresh_panel(it, panel, channel_id, uid=None, back_view=None, page=0):
     uid = uid or int(it.user.id)
     state = await get_state(channel_id, uid)
-    view = SceneView(channel_id, uid, state, back_view=back_view)
+    view = SceneView(channel_id, uid, state, back_view=back_view, page=page)
     view.message = panel
     await panel.edit(embed=_panel_embed(state), view=view)
 
 
 class SceneSelect(discord.ui.Select):
-    def __init__(self, channel_id, uid, state):
+    def __init__(self, channel_id, uid, state, page=0):
         self.channel_id = channel_id
         self.uid = uid
         current = resolve_state(state)
@@ -423,7 +528,11 @@ class SceneSelect(discord.ui.Select):
                     ),
                 )
             )
-        super().__init__(placeholder="Chọn scene...", options=options[:MAX_SELECT], row=0)
+        self.page = _clamp_page(page, len(options))
+        start = self.page * MAX_SELECT
+        pages = _page_count(len(options))
+        placeholder = "Chọn scene..." if pages <= 1 else f"Chọn scene... (trang {self.page + 1}/{pages})"
+        super().__init__(placeholder=placeholder, options=options[start:start + MAX_SELECT], row=0)
 
     async def callback(self, it):
         value = self.values[0]
@@ -513,11 +622,13 @@ def _ai_status_embed(stage, detail, lines=None):
 
 
 class SceneAIBaseSelect(discord.ui.Select):
-    def __init__(self, panel, choices):
+    def __init__(self, panel, choices, page=0):
         self.panel = panel
         self.choices = choices
+        self.page = _clamp_page(page, len(choices))
+        offset = self.page * MAX_SELECT
         options = []
-        for idx, item in enumerate(choices[:MAX_SELECT]):
+        for idx, item in enumerate(choices[offset:offset + MAX_SELECT], start=offset):
             prefix = "✏️ " if item["source"] == "custom" else ""
             options.append(
                 discord.SelectOption(
@@ -526,7 +637,9 @@ class SceneAIBaseSelect(discord.ui.Select):
                     description=sanitize(item["desc"], 100),
                 )
             )
-        super().__init__(placeholder="Chọn preset scene nền để AI sửa...", options=options)
+        pages = _page_count(len(choices))
+        placeholder = "Chọn preset scene nền để AI sửa..." if pages <= 1 else f"Chọn preset scene nền để AI sửa... (trang {self.page + 1}/{pages})"
+        super().__init__(placeholder=placeholder, options=options)
 
     async def callback(self, it):
         if it.user.id != self.panel.uid:
@@ -537,13 +650,36 @@ class SceneAIBaseSelect(discord.ui.Select):
 
 
 class SceneAIBaseSelectView(discord.ui.View):
-    def __init__(self, panel, choices):
+    def __init__(self, panel, choices, page=0):
         super().__init__(timeout=120)
         self.panel = panel
-        self.add_item(SceneAIBaseSelect(panel, choices))
+        self.choices = choices
+        self.page = _clamp_page(page, len(choices))
+        self.add_item(SceneAIBaseSelect(panel, choices, page=self.page))
         b = discord.ui.Button(label="Huỷ", emoji="✖️", style=discord.ButtonStyle.secondary)
         b.callback = self._cancel
         self.add_item(b)
+        pages = _page_count(len(choices))
+        if pages > 1:
+            prev = discord.ui.Button(label="◀", style=discord.ButtonStyle.secondary, disabled=self.page <= 0, row=1)
+            prev.callback = self._prev_page
+            self.add_item(prev)
+            nxt = discord.ui.Button(label="▶", style=discord.ButtonStyle.secondary, disabled=self.page >= pages - 1, row=1)
+            nxt.callback = self._next_page
+            self.add_item(nxt)
+
+    async def _change_page(self, it, delta):
+        if it.user.id != self.panel.uid:
+            await it.response.send_message("Không phải scene panel của bạn nha.", ephemeral=True)
+            return
+        page = _clamp_page(self.page + delta, len(self.choices))
+        await it.response.edit_message(view=SceneAIBaseSelectView(self.panel, self.choices, page=page))
+
+    async def _prev_page(self, it):
+        await self._change_page(it, -1)
+
+    async def _next_page(self, it):
+        await self._change_page(it, 1)
 
     async def _cancel(self, it):
         if it.user.id != self.panel.uid:
@@ -1099,13 +1235,23 @@ class ConfirmDeleteView(discord.ui.View):
 
 
 class SceneView(discord.ui.View):
-    def __init__(self, channel_id, uid, state, back_view=None):
+    def __init__(self, channel_id, uid, state, back_view=None, page=0):
         super().__init__(timeout=180)
         self.channel_id = channel_id
         self.uid = uid
         self.message = None
         self.back_view = back_view
-        self.add_item(SceneSelect(channel_id, uid, state))
+        total = len(scene_catalog(state))
+        self.page = _clamp_page(page, total)
+        self.add_item(SceneSelect(channel_id, uid, state, page=self.page))
+        pages = _page_count(total)
+        if pages > 1:
+            prev = discord.ui.Button(label="◀ Trang trước", style=discord.ButtonStyle.secondary, disabled=self.page <= 0, row=3)
+            prev.callback = self._prev_page
+            self.add_item(prev)
+            nxt = discord.ui.Button(label="Trang sau ▶", style=discord.ButtonStyle.secondary, disabled=self.page >= pages - 1, row=3)
+            nxt.callback = self._next_page
+            self.add_item(nxt)
         if resolve_state(state).get("source") == "temp":
             save = discord.ui.Button(label="Lưu preset", emoji="💾", style=discord.ButtonStyle.success, row=2)
             save.callback = self._save_temp
@@ -1132,9 +1278,20 @@ class SceneView(discord.ui.View):
             back.callback = self._back_config
             self.add_item(back)
 
+    async def _change_page(self, it, delta):
+        state = await get_state(self.channel_id, self.uid)
+        self.page = _clamp_page(self.page + delta, len(scene_catalog(state)))
+        await self._refresh_view(it)
+
+    async def _prev_page(self, it):
+        await self._change_page(it, -1)
+
+    async def _next_page(self, it):
+        await self._change_page(it, 1)
+
     async def _refresh_view(self, it):
         state = await get_state(self.channel_id, self.uid)
-        view = SceneView(self.channel_id, self.uid, state, back_view=self.back_view)
+        view = SceneView(self.channel_id, self.uid, state, back_view=self.back_view, page=self.page)
         view.message = it.message
         await it.response.edit_message(embed=_panel_embed(state), view=view)
 

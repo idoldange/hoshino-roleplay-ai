@@ -183,6 +183,9 @@ async def _run_request(channel, request, state):
                     else:
                         await channel.send(chunk)
 
+        _gift_status = str(request.get("gift_status") or "").strip()
+        if _gift_status and _gift_status not in action_markers:
+            action_markers.append(_gift_status)
         await _send_action_markers(channel, action_markers)
 
         if used_messages is not None and reply != IGNORE_REPLY:
@@ -275,6 +278,10 @@ async def on_ready():
     print_fake_mc_done_log()   # MCSS nhận bot đã start ngay khi Discord ready
     await db.init()
     await outfits.load_scene_outfits()
+    try:
+        await gifts.backfill_gift_presets()
+    except Exception:
+        logger.exception("Không backfill được preset quà tặng")
     if not _status_online_sent:
         _status_online_sent = await notify_online()
     if not _affection_started:

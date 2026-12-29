@@ -131,15 +131,21 @@ SCENE_TOOL_SCHEMA = {
             "Đổi scene hiện tại của kênh. mode='preset' để chọn preset/custom (xem enum 'preset'); "
             "mode='temp' để đặt cảnh tạm với 'description' là TOÀN BỘ mô tả scene hiện tại "
             "(địa điểm, thời gian, không khí, ánh sáng, âm thanh, người/NPC, đồ vật, trạng thái). "
-            "Chỉ gọi khi scene thay đổi thật; không xuất tag scene trong câu trả lời."
+            "mode='create' chỉ dùng khi tạo scene custom từ quà custom: truyền 'name' + 'description' (mô tả đầy đủ scene mới); "
+            "scene sẽ được thêm vào tủ scene của user, không tự đổi scene hiện tại. "
+            "Chỉ gọi khi scene thay đổi/tạo thật; không xuất tag scene trong câu trả lời."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "mode": {
                     "type": "string",
-                    "enum": ["preset", "temp"],
-                    "description": "preset = dùng preset/custom có sẵn; temp = cảnh tạm tự mô tả.",
+                    "enum": ["preset", "temp", "create"],
+                    "description": "preset = dùng preset/custom có sẵn; temp = cảnh tạm tự mô tả; create = tạo scene custom từ quà custom.",
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Tên scene mới khi mode='create' (ngắn gọn, dễ nhớ).",
                 },
                 "preset": {
                     "type": "string",
@@ -148,7 +154,7 @@ SCENE_TOOL_SCHEMA = {
                 },
                 "description": {
                     "type": "string",
-                    "description": "Mô tả TOÀN BỘ scene khi mode='temp', không chỉ phần vừa đổi.",
+                    "description": "Mô tả TOÀN BỘ scene khi mode='temp', hoặc mô tả đầy đủ scene mới khi mode='create'.",
                 },
             },
             "required": ["mode"],

@@ -12,7 +12,7 @@ from logger import logger
 SETTING_KEY = "outfit:state"
 SCENE_SETTING_KEY = "outfit:scene_state"
 DEFAULT_KEY = "abydos"
-MAX_CUSTOM, MAX_NAME, MAX_SELECT = 10, 30, 25
+MAX_CUSTOM, MAX_NAME, MAX_SELECT = 100, 30, 25
 LOT_LUST_REQUIRED = 4
 LOT_BOND_REQUIRED = 20
 MAX_SCENE = 300
@@ -26,6 +26,42 @@ NSFW_PRESET_KEYS = {k for k, p in PRESETS.items() if isinstance(p, dict) and p.g
 
 def is_nsfw_preset(key):
     return key in NSFW_PRESET_KEYS
+
+GIFT_PRESETS = {
+    "lingerie": {
+        "name": "Lingerie",
+        "desc": "Chỉ mặc bộ lingerie đen ren: bra ren mỏng có gọng, dây vai mảnh + quần lót ren đồng bộ; không mặc sơ mi, harness, chân váy, tất, giày; chân trần. Tóc hồng dài tới đùi buộc hai phần bằng kẹp đỏ, răng nanh phải, mắt dị sắc; halo hồng.",
+    },
+}
+
+
+def _page_count(total, size=MAX_SELECT):
+    return max(1, (int(total) + int(size) - 1) // int(size))
+
+
+def _clamp_page(page, total, size=MAX_SELECT):
+    return max(0, min(int(page or 0), _page_count(total, size) - 1))
+
+
+def _outfit_option_total(state, nsfw=False):
+    n = sum(1 for p in PRESETS.values() if not (isinstance(p, dict) and p.get("nsfw") and not nsfw))
+    return n + len((state or {}).get("custom", []))
+
+
+async def ensure_gift_preset(uid, key, equip=False):
+    spec = GIFT_PRESETS.get(key)
+    if not spec:
+        return None
+    name = sanitize(spec["name"], MAX_NAME)
+    desc = sanitize(spec["desc"])
+    state = await get_state(uid)
+    if any(_key(c["name"]) == _key(name) for c in state.get("custom", [])):
+        return "exists"
+    if len(state.get("custom", [])) >= MAX_CUSTOM:
+        return f"Tủ đồ đã đủ {MAX_CUSTOM} preset, xoá bớt một preset rồi tặng lại nhé."
+    err, _cid = await add_custom(uid, name, desc, equip=equip)
+    return err
+
 
 # Outfit unlock helpers
 
@@ -693,11 +729,13 @@ def _ai_embed(uid, draft, idea, base=None):
 
 
 class AIBaseSelect(discord.ui.Select):
-    def __init__(self, panel, choices):
+    def __init__(self, panel, choices, page=0):
         self.panel = panel
         self.choices = choices
+        self.page = _clamp_page(page, len(choices))
+        offset = self.page * MAX_SELECT
         options = []
-        for idx, item in enumerate(choices[:MAX_SELECT]):
+        for idx, item in enumerate(choices[offset:offset + MAX_SELECT], start=offset):
             prefix = "✏️ " if item["source"] == "custom" else ""
             options.append(
                 discord.SelectOption(
@@ -706,7 +744,9 @@ class AIBaseSelect(discord.ui.Select):
                     description=sanitize(item["desc"], 100),
                 )
             )
-        super().__init__(placeholder="Chọn preset nền để AI sửa...", options=options)
+        pages = _page_count(len(choices))
+        placeholder = "Chọn preset nền để AI sửa..." if pages <= 1 else f"Chọn preset nền để AI sửa... (trang {self.page + 1}/{pages})"
+        super().__init__(placeholder=placeholder, options=options)
 
     async def callback(self, it):
         if not await _owner_ok(it, self.panel.uid):
@@ -716,13 +756,35 @@ class AIBaseSelect(discord.ui.Select):
 
 
 class AIBaseSelectView(discord.ui.View):
-    def __init__(self, panel, choices):
+    def __init__(self, panel, choices, page=0):
         super().__init__(timeout=120)
         self.panel = panel
-        self.add_item(AIBaseSelect(panel, choices))
+        self.choices = choices
+        self.page = _clamp_page(page, len(choices))
+        self.add_item(AIBaseSelect(panel, choices, page=self.page))
         b = discord.ui.Button(label="Huỷ", emoji="✖️", style=discord.ButtonStyle.secondary)
         b.callback = self._cancel
         self.add_item(b)
+        pages = _page_count(len(choices))
+        if pages > 1:
+            prev = discord.ui.Button(label="◀", style=discord.ButtonStyle.secondary, disabled=self.page <= 0, row=1)
+            prev.callback = self._prev_page
+            self.add_item(prev)
+            nxt = discord.ui.Button(label="▶", style=discord.ButtonStyle.secondary, disabled=self.page >= pages - 1, row=1)
+            nxt.callback = self._next_page
+            self.add_item(nxt)
+
+    async def _change_page(self, it, delta):
+        if not await _owner_ok(it, self.panel.uid):
+            return
+        page = _clamp_page(self.page + delta, len(self.choices))
+        await it.response.edit_message(view=AIBaseSelectView(self.panel, self.choices, page=page))
+
+    async def _prev_page(self, it):
+        await self._change_page(it, -1)
+
+    async def _next_page(self, it):
+        await self._change_page(it, 1)
 
     async def _cancel(self, it):
         if not await _owner_ok(it, self.panel.uid):
@@ -1177,17 +1239,17 @@ def _panel_embed(state, lust=0, locks=None, bond=0, channel_id=None):
 
 
 
-async def _refresh_panel(it, panel, uid, back_view=None, nsfw=None):
+async def _refresh_panel(it, panel, uid, back_view=None, nsfw=None, page=0):
     if nsfw is None:
         nsfw = _channel_nsfw(getattr(it, "channel", None))
     await reset_nsfw_for_sfw(uid, nsfw)
     channel_id = getattr(getattr(it, "channel", None), "id", None)
-    s = await get_state(uid); locks = await preset_lock_map(uid); v = OutfitView(uid, s, back_view=back_view, locks=locks, nsfw=nsfw, channel_id=channel_id); v.message = panel
+    s = await get_state(uid); locks = await preset_lock_map(uid); v = OutfitView(uid, s, back_view=back_view, locks=locks, nsfw=nsfw, channel_id=channel_id, page=page); v.message = panel
     bond = float(affection.get_bond(int(uid)) or 0)
     await panel.edit(embed=_panel_embed(s, await db.get_lust_level(uid), locks, bond, channel_id=channel_id), view=v)
 
 class OutfitSelect(discord.ui.Select):
-    def __init__(self, uid, state, locks=None, nsfw=False):
+    def __init__(self, uid, state, locks=None, nsfw=False, page=0):
         self.uid = uid; c = resolve_state(state); opts = []; locks = locks or {}
         for k, p in PRESETS.items():
             if p.get("nsfw") and not nsfw:
@@ -1203,7 +1265,11 @@ class OutfitSelect(discord.ui.Select):
             opts.append(discord.SelectOption(label=label, value="p:"+k, description=desc, default=c["source"]=="preset" and c["key"]==k))
         for x in state.get("custom", []):
             opts.append(discord.SelectOption(label=("✏️ "+x["name"])[:100], value="c:"+x["id"], description=x["desc"][:100], default=c["source"]=="custom" and c["id"]==x["id"]))
-        super().__init__(placeholder="Chọn trang phục...", options=opts[:MAX_SELECT], row=0)
+        self.page = _clamp_page(page, len(opts))
+        start = self.page * MAX_SELECT
+        pages = _page_count(len(opts))
+        placeholder = "Chọn trang phục..." if pages <= 1 else f"Chọn trang phục... (trang {self.page + 1}/{pages})"
+        super().__init__(placeholder=placeholder, options=opts[start:start + MAX_SELECT], row=0)
     async def callback(self, it):
         if not await _owner_ok(it, self.uid): return
         v = self.values[0]
@@ -1287,7 +1353,7 @@ class ConfirmDeleteView(discord.ui.View):
         await it.response.edit_message(content="Đã huỷ.", embed=None, view=None)
 
 class OutfitView(discord.ui.View):
-    def __init__(self, uid, state, back_view=None, locks=None, nsfw=False, channel_id=None):
+    def __init__(self, uid, state, back_view=None, locks=None, nsfw=False, channel_id=None, page=0):
         super().__init__(timeout=300 if back_view else 180)
         self.uid = uid
         self.message = None
@@ -1297,7 +1363,17 @@ class OutfitView(discord.ui.View):
         self.channel_id = channel_id
         scene = get_scene_outfit(channel_id) if channel_id is not None else None
         self.scene_desc = (scene or {}).get("desc") or ""
-        self.add_item(OutfitSelect(uid, state, locks=self.locks, nsfw=nsfw))
+        total = _outfit_option_total(state, nsfw)
+        self.page = _clamp_page(page, total)
+        self.add_item(OutfitSelect(uid, state, locks=self.locks, nsfw=nsfw, page=self.page))
+        pages = _page_count(total)
+        if pages > 1:
+            prev = discord.ui.Button(label="◀ Trang trước", style=discord.ButtonStyle.secondary, disabled=self.page <= 0, row=3)
+            prev.callback = self._prev_page
+            self.add_item(prev)
+            nxt = discord.ui.Button(label="Trang sau ▶", style=discord.ButtonStyle.secondary, disabled=self.page >= pages - 1, row=3)
+            nxt.callback = self._next_page
+            self.add_item(nxt)
         if self.scene_desc or resolve_state(state).get("source") == "inline":
             b = discord.ui.Button(label="Lưu preset", emoji="💾", style=discord.ButtonStyle.success, row=2)
             b.callback = self._save_temp
@@ -1314,10 +1390,23 @@ class OutfitView(discord.ui.View):
             b = discord.ui.Button(label="↩️ Quay lại cấu hình", style=discord.ButtonStyle.secondary, row=2)
             b.callback = self._back_to_config
             self.add_item(b)
+    async def _change_page(self, it, delta):
+        if not await _owner_ok(it, self.uid):
+            return
+        s = await get_state(self.uid)
+        self.page = _clamp_page(self.page + delta, _outfit_option_total(s, self.nsfw))
+        await self._refresh_view(it)
+
+    async def _prev_page(self, it):
+        await self._change_page(it, -1)
+
+    async def _next_page(self, it):
+        await self._change_page(it, 1)
+
     async def _refresh_view(self, it):
         await reset_nsfw_for_sfw(self.uid, self.nsfw)
         channel_id = getattr(getattr(it, "channel", None), "id", None)
-        s = await get_state(self.uid); locks = await preset_lock_map(self.uid); v = OutfitView(self.uid, s, back_view=self.back_view, locks=locks, nsfw=self.nsfw, channel_id=channel_id); v.message = it.message
+        s = await get_state(self.uid); locks = await preset_lock_map(self.uid); v = OutfitView(self.uid, s, back_view=self.back_view, locks=locks, nsfw=self.nsfw, channel_id=channel_id, page=self.page); v.message = it.message
         bond = float(affection.get_bond(int(self.uid)) or 0)
         await it.response.edit_message(embed=_panel_embed(s, await db.get_lust_level(self.uid), locks, bond, channel_id=channel_id), view=v)
     async def _back_to_config(self, it):

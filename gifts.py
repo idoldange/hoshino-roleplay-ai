@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 import aiosqlite
 import discord
 
+import config
 from client import db
 from logger import logger
 
@@ -68,6 +69,22 @@ async def _ensure_schema():
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_gift_user_day ON gift_log(user_id, day)")
         await conn.commit()
     _schema_ready = True
+
+
+async def backfill_gift_presets():
+    await _ensure_schema()
+    async with aiosqlite.connect(db.path) as conn:
+        cur = await conn.execute(
+            "SELECT DISTINCT user_id FROM gift_log WHERE gift_key = ?",
+            ("lust:lingerie",),
+        )
+        rows = await cur.fetchall()
+    from outfits import ensure_gift_preset
+    for (uid,) in rows:
+        try:
+            await ensure_gift_preset(int(uid), "lingerie", equip=False)
+        except Exception:
+            logger.exception("Không backfill được preset lingerie cho user=%s", uid)
 
 
 def find(text):
@@ -207,7 +224,7 @@ async def _apply(user_id, gift, scope):
         await affection.add_lust_level(user_id, gift.lust)
 
 
-async def _enqueue(message, text, nsfw, custom=False, forced=None):
+async def _enqueue(message, text, nsfw, custom=False, forced=None, status=None):
     from events import _enqueue_request
     from affection import affection
     scope = _scope(message)
@@ -222,6 +239,7 @@ async def _enqueue(message, text, nsfw, custom=False, forced=None):
         "reply_context": None,
         "custom_gift": custom,
         "forced_stats": forced,
+        "gift_status": status,
     })
 
 
@@ -240,6 +258,30 @@ async def give(message, gift, interaction=None):
     if left:
         await _notice(message, interaction, f"Còn {left // 60} phút {left % 60} giây nữa mới tặng tiếp được.")
         return
+    gift_status = None
+    unlocked_scene = None
+    lingerie_exists = False
+    if gift.key == "lingerie":
+        from outfits import ensure_gift_preset
+        res = await ensure_gift_preset(user_id, "lingerie", equip=False)
+        if res and res != "exists":
+            await _notice(message, interaction, res)
+            return
+        lingerie_exists = res == "exists"
+        if lingerie_exists:
+            gift_status = f"-# 👗 Preset Lingerie đã có sẵn trong tủ đồ (không ghi đè). Dùng {config.BOT_PREFIX} outfit Lingerie để mặc."
+        else:
+            gift_status = f"-# 👗 Đã thêm preset Lingerie vào tủ đồ. Dùng {config.BOT_PREFIX} outfit Lingerie để mặc."
+    if gift.key == "hen":
+        from scenes import unlock_random_gift_scene
+        err, unlocked_scene = await unlock_random_gift_scene(message.channel.id, user_id)
+        if err:
+            await _notice(message, interaction, err)
+            return
+        if unlocked_scene:
+            gift_status = f"-# 🎟️ Đã mở scene mới: {unlocked_scene['name']}. Dùng {config.BOT_PREFIX} scene để chọn — nào, bắt đầu cuộc hẹn của chúng ta thôi."
+        else:
+            gift_status = "-# 🎟️ Vé đi chơi đã mở hết scene rồi, lần này vẫn đi chơi nhé."
     await _apply(user_id, gift, _scope(message))
     await _log(user_id, f"lust:{gift.key}" if gift.lust else gift.key, None, gift.bond)
     text = (
@@ -247,10 +289,21 @@ async def give(message, gift, interaction=None):
         "Hãy phản ứng tự nhiên trong vai Hoshino. "
         "Hiệu ứng đã áp dụng sẵn, KHÔNG xuất tag <bond>/<mood>/<rel>/<lust>."
     )
+    if gift.key == "lingerie":
+        if lingerie_exists:
+            text += " Bộ Lingerie đã có sẵn trong tủ đồ (không ghi đè); có thể nhắc Sensei dùng lệnh outfit để mặc nếu muốn."
+        else:
+            text += " Bộ Lingerie vừa được thêm vào tủ đồ (chưa mặc); có thể nhắc Sensei dùng lệnh outfit để mặc nếu muốn."
+    if gift.key == "hen" and unlocked_scene:
+        text += (
+            f" Vé đi chơi vừa mở khóa scene '{unlocked_scene['name']}' trong tủ scene. "
+            "Nếu phù hợp, hãy gọi tool scene_set để đặt scene đó và bắt đầu cuộc hẹn; "
+            "có thể mở lời với không khí 'Nào, bắt đầu cuộc hẹn của chúng ta thôi.'"
+        )
     await _enqueue(message, text, nsfw, forced={
         "bond": gift.bond, "mood": dict(gift.mood), "rel": dict(gift.rel),
         "arousal": gift.arousal, "lust": gift.lust,
-    })
+    }, status=gift_status)
 
 
 async def give_custom(message, text, interaction=None):
@@ -271,6 +324,9 @@ async def give_custom(message, text, interaction=None):
     prompt = (
         f'Sensei tặng bạn một món quà tự chọn: "{text}". '
         "Hãy đánh giá món quà và phản ứng trong vai Hoshino. "
+        "Nếu món quà là trang phục/phụ kiện có thể mặc và thấy hợp lý, bạn CÓ THỂ dùng tool set_outfit với 'name' + 'description' để thêm bộ đó vào tủ đồ (chỉ thêm khi thật sự phù hợp). "
+        "Nếu món quà gợi một địa điểm/trải nghiệm phù hợp để làm scene custom, bạn CÓ THỂ dùng tool scene_set với mode='create', 'name' + 'description' (chỉ tạo khi thật sự phù hợp; giữ bối cảnh trong Kivotos, có thể gợi không khí hẹn hò kỳ ảo nhẹ nhưng không nhắc tên tác phẩm khác). "
+        "Không bắt buộc tạo nếu không phù hợp. "
         "Bắt buộc kết thúc bằng <bond>N</bond> (N trong khoảng -3..+2) và <mood>...</mood>. "
         "Nếu ngữ cảnh NSFW/DM phù hợp, có thể dùng thêm tag lust/arousal."
     )
