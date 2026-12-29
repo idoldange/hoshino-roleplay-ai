@@ -31,6 +31,7 @@ Quy tắc bắt buộc:
 - Nếu ý tưởng không mô tả đủ, dùng "scene nền" để giữ các phần không được nhắc tới; nếu ý tưởng thay đổi toàn bộ thì được phép thay, nhưng vẫn phải tả đủ toàn cảnh.
 - Nếu có "ảnh tham khảo", ưu tiên bám sát bố cục, địa điểm, ánh sáng, vật dụng và không khí trong ảnh; dùng mô tả ảnh làm nguồn chính.
 - Giữ đúng nhân vật/lore {bot_name}; không đổi tuổi, cơ thể, giới tính hay setting gốc.
+- Có thể phảng phất chất Date A Live theo cách bóng gió khi ý tưởng/cảnh phù hợp (không nhắc thẳng tên tác phẩm/nhân vật, không crossover lộ liễu): ví dụ không khí hẹn hò kỳ ảo/nguy hiểm, 'Nào, bắt đầu cuộc hẹn của chúng ta thôi', 'cuộc hẹn sống còn', đồng hồ đếm ngược; vẫn giữ bối cảnh Kivotos và lore {bot_name}.
 - Bạn CÓ tool `web_search` và `web_fetch` (fetch qua Jina Reader, giống bot chính). Nếu ý tưởng nhắc tên địa điểm/tác phẩm/không gian cụ thể mà bạn chưa chắc, hãy gọi tool để lấy reference; tối đa 2 lần search và 2 lần fetch. Sau khi có reference, phải tự viết preset, không chỉ copy nguyên văn. Nếu không tìm thấy, tạo phiên bản gần nhất từ dữ kiện hiện có.
 - {nsfw_rule}
 - Không bạo lực tình dục, không từ ngữ thô tục.

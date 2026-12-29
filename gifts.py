@@ -325,7 +325,7 @@ async def give_custom(message, text, interaction=None):
         f'Sensei tặng bạn một món quà tự chọn: "{text}". '
         "Hãy đánh giá món quà và phản ứng trong vai Hoshino. "
         "Nếu món quà là trang phục/phụ kiện có thể mặc và thấy hợp lý, bạn CÓ THỂ dùng tool set_outfit với 'name' + 'description' để thêm bộ đó vào tủ đồ (chỉ thêm khi thật sự phù hợp). "
-        "Nếu món quà gợi một địa điểm/trải nghiệm phù hợp để làm scene custom, bạn CÓ THỂ dùng tool scene_set với mode='create', 'name' + 'description' (chỉ tạo khi thật sự phù hợp; giữ bối cảnh trong Kivotos, có thể gợi không khí hẹn hò kỳ ảo nhẹ nhưng không nhắc tên tác phẩm khác). "
+        "Nếu món quà gợi một địa điểm/trải nghiệm phù hợp để làm scene custom, bạn CÓ THỂ dùng tool scene_set với mode='create', 'name' + 'description' (chỉ tạo khi thật sự phù hợp; giữ bối cảnh trong Kivotos, có thể ref Date A Live bóng gió kiểu 'Nào, bắt đầu cuộc hẹn của chúng ta thôi' hay 'cuộc hẹn sống còn' nhưng không nhắc thẳng tên tác phẩm/nhân vật). "
         "Không bắt buộc tạo nếu không phù hợp. "
         "Bắt buộc kết thúc bằng <bond>N</bond> (N trong khoảng -3..+2) và <mood>...</mood>. "
         "Nếu ngữ cảnh NSFW/DM phù hợp, có thể dùng thêm tag lust/arousal."

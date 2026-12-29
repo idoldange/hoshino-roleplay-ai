@@ -677,8 +677,9 @@ async def build_messages_from_channel(
     text_part += (
         "\n\n[Scene - nhắc cuối lượt] Nếu lượt này địa điểm/không gian/thời điểm thay đổi thật "
         "(ra công viên, về phòng ngủ, vào lớp, sang quán, ra biển...), BẮT BUỘC gọi tool scene_set ngay trong lượt này: "
-        "mode='preset' nếu khớp preset có sẵn, mode='temp' nếu cảnh mới không khớp preset; "
-        "với mode='temp', 'description' phải là TOÀN BỘ scene mới (địa điểm, thời gian, không khí, ánh sáng, người/NPC, đồ vật, trạng thái). "
+        "mode='preset' nếu khớp preset có sẵn, mode='temp' nếu cảnh mới không khớp preset, mode='create' nếu người dùng muốn tạo/lưu preset scene custom mới (kèm 'name' + 'description' đầy đủ; có thể dùng ngay bằng cách gọi lại mode='preset' với custom:<id>). "
+        "Với mode='temp'/'create', 'description' phải là TOÀN BỘ scene (địa điểm, thời gian, không khí, ánh sáng, người/NPC, đồ vật, trạng thái). "
+        "Khi tạo scene hẹn/đổi scene, có thể ref Date A Live bóng gió (không nhắc thẳng tên tác phẩm/nhân vật): kiểu 'Nào, bắt đầu cuộc hẹn của chúng ta thôi' hay 'cuộc hẹn sống còn', đồng hồ đếm ngược — giữ bối cảnh Kivotos. "
         "Không chỉ tả suông. Nếu vẫn ở scene hiện tại hoặc chỉ tease/ý định thì KHÔNG gọi."
     )
     media_parts = []

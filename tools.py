@@ -131,8 +131,9 @@ SCENE_TOOL_SCHEMA = {
             "Đổi scene hiện tại của kênh. mode='preset' để chọn preset/custom (xem enum 'preset'); "
             "mode='temp' để đặt cảnh tạm với 'description' là TOÀN BỘ mô tả scene hiện tại "
             "(địa điểm, thời gian, không khí, ánh sáng, âm thanh, người/NPC, đồ vật, trạng thái). "
-            "mode='create' chỉ dùng khi tạo scene custom từ quà custom: truyền 'name' + 'description' (mô tả đầy đủ scene mới); "
-            "scene sẽ được thêm vào tủ scene của user, không tự đổi scene hiện tại. "
+            "mode='create' để tạo preset scene custom mới bất cứ lúc nào khi người dùng muốn lưu cảnh mới hoặc cảnh không khớp preset nào: truyền 'name' + 'description' (mô tả đầy đủ scene mới); "
+            "scene sẽ được thêm vào tủ scene của user, không tự đổi scene hiện tại; muốn dùng ngay thì gọi lại mode='preset' với preset='custom:<id>' (id trả về trong kết quả). "
+            "Khi tạo/dẫn cảnh hẹn, có thể ref Date A Live bóng gió (không nhắc thẳng tên tác phẩm/nhân vật): ví dụ 'Nào, bắt đầu cuộc hẹn của chúng ta thôi', 'cuộc hẹn sống còn', đồng hồ đếm ngược — giữ bối cảnh Kivotos. "
             "Chỉ gọi khi scene thay đổi/tạo thật; không xuất tag scene trong câu trả lời."
         ),
         "parameters": {
@@ -141,7 +142,7 @@ SCENE_TOOL_SCHEMA = {
                 "mode": {
                     "type": "string",
                     "enum": ["preset", "temp", "create"],
-                    "description": "preset = dùng preset/custom có sẵn; temp = cảnh tạm tự mô tả; create = tạo scene custom từ quà custom.",
+                    "description": "preset = dùng preset/custom có sẵn; temp = cảnh tạm tự mô tả; create = tạo preset scene custom mới (mọi lúc).",
                 },
                 "name": {
                     "type": "string",
@@ -154,7 +155,7 @@ SCENE_TOOL_SCHEMA = {
                 },
                 "description": {
                     "type": "string",
-                    "description": "Mô tả TOÀN BỘ scene khi mode='temp', hoặc mô tả đầy đủ scene mới khi mode='create'.",
+                    "description": "Mô tả TOÀN BỘ scene khi mode='temp', hoặc mô tả đầy đủ scene mới khi mode='create'. Nếu là cảnh hẹn, có thể phảng phất chất Date A Live bóng gió (không nêu thẳng tên tác phẩm/nhân vật).",
                 },
             },
             "required": ["mode"],

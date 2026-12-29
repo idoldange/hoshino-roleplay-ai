@@ -428,9 +428,14 @@ async def prompt_block(channel_id, uid=None):
         )
     parts.append(
         "[Giữ nguyên scene này cho các lượt tiếp theo; chỉ đổi khi có biến cố thật hoặc người dùng yêu cầu. "
-        "Khi scene thay đổi, gọi tool scene_set: mode='preset' để chọn preset/custom, mode='temp' để đặt cảnh tạm. "
-        "Với mode='temp', 'description' phải là TOÀN BỘ scene hiện tại (địa điểm, thời gian, không khí, ánh sáng, "
-        "âm thanh, người/NPC, đồ vật, trạng thái), không chỉ phần vừa đổi. Không xuất tag scene trong câu trả lời.]"
+        "Khi scene thay đổi, gọi tool scene_set: mode='preset' để chọn preset/custom, mode='temp' để đặt cảnh tạm, "
+        "mode='create' để tạo preset scene custom mới (truyền 'name' + 'description' đầy đủ) khi người dùng muốn lưu cảnh mới hoặc cảnh không khớp preset nào; "
+        "sau khi tạo có thể gọi lại mode='preset' với preset='custom:<id>' nếu muốn dùng ngay. "
+        "Với mode='temp'/'create', 'description' phải là TOÀN BỘ scene (địa điểm, thời gian, không khí, ánh sáng, "
+        "âm thanh, người/NPC, đồ vật, trạng thái), không chỉ phần vừa đổi. "
+        "Khi tạo scene mới hoặc dẫn vào một cuộc hẹn, có thể phảng phất chất Date A Live theo cách bóng gió — không nhắc thẳng tên tác phẩm/nhân vật, không crossover lộ liễu; "
+        "gợi không khí hẹn hò kỳ ảo/nguy hiểm kiểu 'Nào, bắt đầu cuộc hẹn của chúng ta thôi' hay 'cuộc hẹn sống còn', đồng hồ đếm ngược, lựa chọn sinh tồn — nhưng vẫn giữ bối cảnh Kivotos và lore nhân vật. "
+        "Không xuất tag scene trong câu trả lời.]"
     )
     parts.append("</scene>")
     return "\n".join(parts)
@@ -460,22 +465,19 @@ async def tool_set_scene(channel_id, args, uid=None):
             return err
         return f"Đã đặt scene tạm cho kênh.\nMô tả: {desc}"
     if mode == "create":
-        try:
-            from gifts import CUSTOM_GIFT_ACTIVE
-            if not CUSTOM_GIFT_ACTIVE.get():
-                return "Chỉ dùng mode='create' khi tạo scene từ quà custom."
-        except Exception:
-            return "Chỉ dùng mode='create' khi tạo scene từ quà custom."
         name = sanitize(args.get("name"), MAX_NAME)
         desc = sanitize(args.get("description"))
         if not name or not desc:
             return "Thiếu 'name' hoặc 'description' để tạo scene mới."
         custom = await get_user_custom(uid)
         name = _unique_scene_name(custom, name)
-        err, _cid = await add_custom(channel_id, uid, name, desc, equip=False)
+        err, cid = await add_custom(channel_id, uid, name, desc, equip=False)
         if err:
             return err
-        return f"Đã thêm scene tự chọn **{name}** vào tủ scene. Dùng {config.BOT_PREFIX} scene để chọn."
+        return (
+            f"Đã thêm scene tự chọn **{name}** (custom:{cid}) vào tủ scene. "
+            f"Dùng {config.BOT_PREFIX} scene để chọn hoặc gọi lại scene_set mode='preset' với preset='custom:{cid}' để đặt ngay."
+        )
     return "mode phải là 'preset', 'temp' hoặc 'create'."
 
 
