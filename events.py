@@ -18,7 +18,7 @@ from logger import logger
 from mc_console import print_fake_mc_done_log
 from memory_reflection import reflect_and_update_memory
 from daily_memory import daily_summary_loop
-from model import IGNORE_REPLY, call_model
+from model import IGNORE_REPLY, call_model, discord_send_with_retry
 import outfits
 from model_settings import get_model_for_user
 from status_notifier import notify_online
@@ -179,9 +179,15 @@ async def _run_request(channel, request, state):
                 mark_started()
                 for index, chunk in enumerate(split_message(reply, 1900)):
                     if index == 0:
-                        await message.reply(chunk)
+                        await discord_send_with_retry(
+                            lambda chunk=chunk: message.reply(chunk),
+                            label="gửi báo lỗi",
+                        )
                     else:
-                        await channel.send(chunk)
+                        await discord_send_with_retry(
+                            lambda chunk=chunk: channel.send(chunk),
+                            label="gửi báo lỗi",
+                        )
 
         _gift_status = str(request.get("gift_status") or "").strip()
         if _gift_status and _gift_status not in action_markers:
@@ -386,7 +392,10 @@ async def _build_request(message: discord.Message, user_text: str):
     try:
         model_info = await get_model_for_user(message.author.id)
     except endpoint_profiles.ProfileStoreError as exc:
-        await message.reply(str(exc))
+        await discord_send_with_retry(
+            lambda: message.reply(str(exc)),
+            label="gửi thông báo profile",
+        )
         return None
     extra_text, image_parts, audio_parts, video_parts = await process_attachments(
         message,

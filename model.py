@@ -1,4 +1,5 @@
 import ast
+import asyncio
 import io
 import json
 import re
@@ -6,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import discord
+from aiohttp.client_exceptions import ServerDisconnectedError
 from openai import AsyncOpenAI
 
 import config
@@ -26,6 +28,29 @@ import endpoint_profiles
 IGNORE_REPLY = "<!-- ignore -->"
 _REPETITION_MIN_REPEATS = 10
 _REPETITION_MAX_PERIOD = 80
+
+_DISCORD_SEND_MAX_ATTEMPTS = 4
+_DISCORD_SEND_RETRY_DELAY = 1.0
+
+
+async def discord_send_with_retry(send_call, *, label: str = "gửi tin nhắn Discord"):
+    """Retry khi Discord/aiohttp ngắt kết nối tạm thời (ServerDisconnectedError)."""
+    for attempt in range(_DISCORD_SEND_MAX_ATTEMPTS):
+        try:
+            return await send_call()
+        except ServerDisconnectedError as exc:
+            if attempt + 1 >= _DISCORD_SEND_MAX_ATTEMPTS:
+                logger.error(
+                    "%s gặp ServerDisconnectedError sau %d lần thử: %s",
+                    label, _DISCORD_SEND_MAX_ATTEMPTS, exc,
+                )
+                raise
+            wait = _DISCORD_SEND_RETRY_DELAY * (2 ** attempt)
+            logger.warning(
+                "%s gặp ServerDisconnectedError, thử lại %d/%d sau %.1fs",
+                label, attempt + 1, _DISCORD_SEND_MAX_ATTEMPTS - 1, wait,
+            )
+            await asyncio.sleep(wait)
 
 
 class _RepetitionLoopError(Exception):
@@ -433,10 +458,16 @@ async def _safe_send(channel, content, reply_message=None, on_first_send=None, s
     
     if reply_message is not None:
         try:
-            msg = await reply_message.reply(content, allowed_mentions=_ALLOWED_MENTIONS)
+            msg = await discord_send_with_retry(
+                lambda: reply_message.reply(content, allowed_mentions=_ALLOWED_MENTIONS),
+                label="reply tin nhắn",
+            )
             if state is not None:
                 state["last_message"] = msg
             return True
+        except ServerDisconnectedError as e:
+            logger.error("Lỗi kết nối khi reply sau khi retry: %s", e)
+            return False
         except discord.errors.HTTPException as e:
             if e.code == 50035:  # Invalid Form Body - Unknown message
                 logger.warning(
@@ -445,7 +476,10 @@ async def _safe_send(channel, content, reply_message=None, on_first_send=None, s
                 )
                 # Retry without message reference
                 try:
-                    msg = await channel.send(content, allowed_mentions=_ALLOWED_MENTIONS)
+                    msg = await discord_send_with_retry(
+                        lambda: channel.send(content, allowed_mentions=_ALLOWED_MENTIONS),
+                        label="gửi tin nhắn",
+                    )
                     if state is not None:
                         state["last_message"] = msg
                     # Reset reply_message sau khi retry thành công
@@ -458,7 +492,10 @@ async def _safe_send(channel, content, reply_message=None, on_first_send=None, s
                 return False
     else:
         try:
-            msg = await channel.send(content, allowed_mentions=_ALLOWED_MENTIONS)
+            msg = await discord_send_with_retry(
+                lambda: channel.send(content, allowed_mentions=_ALLOWED_MENTIONS),
+                label="gửi tin nhắn",
+            )
             if state is not None:
                 state["last_message"] = msg
             return True
@@ -513,11 +550,20 @@ async def _send_part(channel, content, send_state: dict, file=None, hydrate: boo
     if reply_message is not None:
         try:
             if file is not None:
-                msg = await reply_message.reply(content=content or None, file=file, allowed_mentions=_ALLOWED_MENTIONS)
+                msg = await discord_send_with_retry(
+                    lambda: reply_message.reply(content=content or None, file=file, allowed_mentions=_ALLOWED_MENTIONS),
+                    label="reply tin nhắn",
+                )
             else:
-                msg = await reply_message.reply(content, allowed_mentions=_ALLOWED_MENTIONS)
+                msg = await discord_send_with_retry(
+                    lambda: reply_message.reply(content, allowed_mentions=_ALLOWED_MENTIONS),
+                    label="reply tin nhắn",
+                )
             send_state["last_message"] = msg
             return True
+        except ServerDisconnectedError as e:
+            logger.error("Lỗi kết nối khi reply sau khi retry: %s", e)
+            return False
         except discord.errors.HTTPException as e:
             if e.code != 50035:
                 logger.error("Lỗi HTTPException khi reply: %s", e)
@@ -528,9 +574,15 @@ async def _send_part(channel, content, send_state: dict, file=None, hydrate: boo
             )
     try:
         if file is not None:
-            msg = await channel.send(content=content or None, file=file, allowed_mentions=_ALLOWED_MENTIONS)
+            msg = await discord_send_with_retry(
+                lambda: channel.send(content=content or None, file=file, allowed_mentions=_ALLOWED_MENTIONS),
+                label="gửi tin nhắn",
+            )
         else:
-            msg = await channel.send(content, allowed_mentions=_ALLOWED_MENTIONS)
+            msg = await discord_send_with_retry(
+                lambda: channel.send(content, allowed_mentions=_ALLOWED_MENTIONS),
+                label="gửi tin nhắn",
+            )
         send_state["last_message"] = msg
         return True
     except Exception as e:
@@ -558,9 +610,12 @@ async def _flush_code_block(channel, send_state: dict) -> bool:
 
 
 async def _send_text(channel, content):
-    return await channel.send(
-        mention_map.hydrate(content, getattr(channel, "id", 0)),
-        allowed_mentions=_ALLOWED_MENTIONS,
+    return await discord_send_with_retry(
+        lambda: channel.send(
+            mention_map.hydrate(content, getattr(channel, "id", 0)),
+            allowed_mentions=_ALLOWED_MENTIONS,
+        ),
+        label="gửi tin nhắn",
     )
 
 
@@ -1177,7 +1232,10 @@ async def call_model(
                         # Chunk cuối rỗng (kết thúc bằng newline): gửi footer thành tin riêng, KHÔNG edit.
                         if sent_any:
                             try:
-                                await channel.send(_footer)
+                                await discord_send_with_retry(
+                                    lambda: channel.send(_footer),
+                                    label="gửi footer",
+                                )
                             except Exception:
                                 logger.warning("Không gửi được footer stats", exc_info=True)
                         _footer_pending = False
