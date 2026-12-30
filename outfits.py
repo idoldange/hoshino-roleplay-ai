@@ -1220,20 +1220,17 @@ def _panel_embed(state, lust=0, locks=None, bond=0, channel_id=None):
         current_line = (
             "**Trang phục theo kênh:**"
             + (f" {scene_name}" if scene_name else "")
-            + "\n"
-            + _short_desc(scene.get("desc") or "")
-            + "\n*Đang ưu tiên trang phục theo kênh thay cho preset của bạn. Bấm **Sửa** để đổi, **Reset** để bỏ.*"
+            + "\n*Đang ưu tiên trang phục theo kênh thay cho preset của bạn.*"
         )
     else:
-        current_desc = _short_desc(_public_desc(c["desc"], lust, bond))
+        current_line = f"**Đang mặc:** {c['label']}"
         if c.get("source") == "preset":
             lock = locks.get(c.get("key")) or {}
             if lock.get("locked"):
-                current_desc = "🔒 " + (lock.get("reason") or "Preset này đang khóa.")
+                current_line += "\n🔒 " + (lock.get("reason") or "Preset này đang khóa.")
         if c.get("source") == "inline":
-            current_desc += "\n*Đồ tạm chưa lưu. Bấm **Lưu preset** để đặt tên.*"
-        current_line = f"**Đang mặc:** {c['label']}\n{current_desc}"
-    e = discord.Embed(title="🎀 Tủ đồ của Hoshino", description=f"{current_line}\n\nChọn preset bên dưới, hoặc thêm/sửa preset tự chọn. Khi nhập thủ công, mô tả từ đầu đến chân: tóc, áo, váy/quần, tất/giày, phụ kiện, màu sắc/chất liệu và lớp lót nếu có; càng chi tiết càng tốt, không chỉ món mới. Một số preset cần Bond/Lust để mở khóa; preset đang khóa chỉ hiện tên và điều kiện.", color=0xE88BB5)
+            current_line += "\n*Đồ tạm chưa lưu. Bấm **Lưu preset** để đặt tên.*"
+    e = discord.Embed(title="🎀 Tủ đồ của Hoshino", description=current_line, color=0xE88BB5)
     e.set_footer(text=f"Preset tự chọn: {len(state.get('custom', []))}/{MAX_CUSTOM}")
     return e
 
