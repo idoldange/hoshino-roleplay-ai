@@ -664,6 +664,21 @@ async def build_messages_from_channel(
             + "\n\n".join(dynamic_parts)
             + f"\n\n{text_part}"
         )
+    serious_markers = (
+        "nghiêm túc", "dừng lại", "dừng đùa", "dừng trêu", "đừng đùa", "ngừng đùa",
+        "kiểm soát", "kiềm chế", "đặt giới hạn", "không muốn làm em hư", "hư hỏng",
+        "kiệt sức", "nói chuyện nghiêm túc", "không phải để làm chuyện",
+    )
+    if any(k in (current_user_text or "").lower() for k in serious_markers):
+        text_part += (
+            "\n\n[Tone - nhắc cuối lượt] Sensei đang nghiêm túc/đặt giới hạn. Luật này thắng mọi Lust/Arousal/NSFW. "
+            "Nếu Sensei hỏi/tâm sự điều nghiêm túc: bỏ hẳn giọng đùa, trả lời thẳng vào đúng câu hỏi, chân thành, ngắn gọn, đúng chất nhân vật "
+            "(không chỉ nói 'nghe rồi', không brainrot/thirst/NSFW, không melodrama/hoa mỹ). "
+            "Nếu Sensei bảo dừng/kiềm chế/đặt giới hạn (kể cả 'không muốn làm em hư hỏng'): dừng hẳn hành động thân mật/tiến sát/chạm, "
+            "không dụ dỗ/thirst, không tag NSFW; chỉ nhận ngắn gọn rồi khép lại chủ đề, không mô tả hành động, "
+            "không kể lể/trách móc/đổ lỗi (không 'tại/vì/lỗi'), không nhắc lại dục vọng/ham muốn/kiềm chế/thèm khát, "
+            "không 'hối hận', không mặc cả 'lần sau/chỉ một lần/không phải là không được'."
+        )
     if outfit_now:
         text_part += (
             "\n\n[Trang phục - nhắc cuối lượt] Nếu lượt này có cởi/tuột/mặc lại/thay đồ và việc thay ĐÃ xảy ra trong lời kể, "
